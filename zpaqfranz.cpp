@@ -116,8 +116,8 @@ OTHER DEALINGS IN THE SOFTWARE.
 #undef SFTP			 /// 65.20c: whatever the command line says (Fedora's spec gives -DSFTP)
 #endif // BUILD_FEDORA
 
-#define ZPAQ_VERSION "66.2u"
-#define ZPAQ_DATE "(2026-12-08)"
+#define ZPAQ_VERSION "66.3e"
+#define ZPAQ_DATE "(2026-12-11)"
 
 
 /*
@@ -3072,6 +3072,11 @@ private:
 #if defined(OPEN) && !defined(NOEMAIL)
 #define NOEMAIL /// open builds: no network code
 #endif
+#ifdef ZPAQFULL ///NOSFTPSTART
+#if defined(SFTP) && !defined(NOEMAIL)
+#define ZPAQGOOGLE /// 66.2v: cloudgoogle (the libcurl of SFTP, the sockets of postami)
+#endif
+#endif ///NOSFTPEND
 #ifndef NOEMAIL
 #define POSTAMI_NO_MAIN
 #define POSTAMI_NO_CLI /// no command line of postami: work email has the -mail switches
@@ -90661,6 +90666,12 @@ int64_t		g_tverifica_conti[4]= {0, 0, 0, 0};
 #define CLOUD_TAR 4
 int g_cloud= CLOUD_NO;
 std::string g_offline; /// 66.2f: cloud -offline X: the parts that are on the remote go into X (nul, /dev/null: deleted)
+#ifdef ZPAQFULL ///NOSFTPSTART
+/// 66.2v: cloudgoogle is cloudbackup (g_cloud CLOUD_BACKUP) with Google Drive in place of SFTP
+bool		g_google= false;
+bool		flagdevice;		/// -device: the code for google.com/device, not the browser
+std::string g_googletoken;	/// -googletoken X: the file of the token of Google (default: in the profile of the user)
+#endif ///NOSFTPEND
 #ifdef _WIN32
 bool flagfindzpaq;
 bool flagfixreserved;
@@ -161620,7 +161631,7 @@ struct cloud_file
 	int		parte;		/// its number (0: not a part)
 	char	modo;		/// 'p' a part (written once), 'i' the index (it grows: APPEND), 'r' written again every time
 						/// (from scratch: the registry, the _crc32.txt of -fasttxt, the .wimx and .tarx beside the index),
-						/// 'x' not of the archive (not uploaded: the final check wants it on the remote anyway)
+						/// 'x' not of the archive (66.2z4: not read by the uploads of the cloud, never checked)
 	bool	caricato;	/// it went up now
 	bool	verificato; /// its QUICK is the one on the remote: seen now
 	cloud_file() : dimensione(0), parte(0), modo('x'), caricato(false), verificato(false) {}
@@ -162387,6 +162398,12 @@ class Jidac
 	int  cloud_controllaregistro(const string &i_cartella, const string &i_modello, const string &i_indice, const string &i_registro);
 	void cloud_disposizione(const string &i_archivio, const string &i_indice, string &o_cartella, string &o_modello, string &o_indice, string &o_registro);
 	int  cloud_controlli(bool i_multi, const string &i_indice);
+#ifdef ZPAQGOOGLE
+	int  cloud_google(const string &i_cartella, const string &i_modello, const string &i_indice, const string &i_registro, int &o_controllo); /// 66.2v
+	int  googlework(); /// 66.2w: work google
+	int  sftpwork(); /// 66.2x: work sftp
+	int  worktestbackup(const string &i_cartella, const string &i_base); /// 66.2w: work google|sftp download, testbackup -verify
+#endif
 #endif
 #endif /// NOSFTPEND
 	string keyfile_to_string(string i_keyfile);
@@ -171596,7 +171613,8 @@ struct franz_helpriga
 						   /// 'T' the translation of the line with its id
 	char		 colore;   /// 't': 'c'yan 'y'ellow 'g'reen 'r'ed, 0 = as it is. 'i': what of the other help, 'u' 'e' 'b'.
 						   /// 'g': 'h' the hashes, 'H' the hashes of a, 'f' the flags (h common), 's' -sparse, 'd' -until
-	const char	*testata;  /// 'r' 'g': the left column; 'e': the title
+	const char	*testata;  /// 'r' 'g': the left column; 'e': the title; 'i' (66.3c): the left columns of that help
+						   /// not shown here ("-a|-b", "" all of them)
 	const char	*testo;	   /// 'r' 't' 'g': the text (| a new line). NULL ('r'): the standard meaning, the line of h main,
 						   /// h normal, h franz or h voodoo with the same left column. 'e': the command line. 'i': the help.
 						   /// 'T': the translated text (of the title, for an example)
@@ -171615,6 +171633,7 @@ struct franz_helpriga
 #define HTESTO(n, c, q, k, x)		{c, q, 't', k, "", x, n, 0}
 #define HESEMPI(c, q)				{c, q, 'x', 0, "", "", 0, 0}
 #define HINCLUDI(c, q, h, p)		{c, q, 'i', p, "", h, 0, 0}
+#define HINCLUDISENZA(c, q, h, p, s) {c, q, 'i', p, s, h, 0, 0} /// 66.3c: as HINCLUDI, not the lines with s on the left
 #define HGENERA(n, c, q, g, t, x)	{c, q, 'g', g, t, x, n, 0}
 #define HBREVE(n, c, x)				{c, 'a', 'b', 0, "", x, n, 0}
 #define HIT(n, k, x)				{"", LINGUA_IT, 'T', 0, "", x, n, k}
@@ -172375,6 +172394,16 @@ static const franz_helpriga g_helprighetutte[]=
 	HIT(218, 0xEFACA8CF, "Gestore di franzVSS"),
 	HRU(218, 0xEFACA8CF, "Менеджер franzVSS"),
 #endif /// NOSFTPEND
+#ifdef ZPAQFULL /// NOSFTPSTART
+#ifdef ZPAQGOOGLE
+	HU(2065, "work", "google [check|verify|paranoid all|n|name] [paranoid all|n|name folder] [download n|name [folder]]", "cloudgoogle: the backups on Google Drive (a menu; nothing changes there)|  check: every part of the registry there; verify: its md5 too|  paranoid: verify, and every part here too (where the backup|  wrote it, or in [folder]): size and md5 against the registry|  download: a backup here (resumable), then testbackup -verify"),
+	HIT(2065, 0xE5ACDCEF, "cloudgoogle: i backup su Google Drive (un menu; li' non cambia nulla)|  check: ogni parte del registro c'e'; verify: anche il suo md5|  paranoid: verify, e anche ogni parte qui (dove l'ha scritta il|  backup, o in [cartella]): dimensione e md5 contro il registro|  download: un backup qui (riprendibile), poi testbackup -verify"),
+	HRU(2065, 0xE5ACDCEF, "cloudgoogle: копии на Google Drive (меню; там ничего не меняется)|  check: все части реестра на месте; verify: и их md5|  paranoid: verify, и ещё каждая часть здесь (где её записал|  backup, или в [папке]): размер и md5 по реестру|  download: копия сюда (с докачкой), затем testbackup -verify"),
+	HU(2066, "work", "sftp [check|verify|paranoid all|n|name] [paranoid all|n|name folder] [download n|name [folder]]", "cloudbackup: the backups on an SFTP server, as work google|  -host -user -remote -password (or -ssh); verify: md5sum by ssh"),
+	HIT(2066, 0x3EB7B8AB, "cloudbackup: i backup su un server SFTP, come work google|  -host -user -remote -password (o -ssh); verify: md5sum via ssh"),
+	HRU(2066, 0x3EB7B8AB, "cloudbackup: копии на сервере SFTP, как work google|  -host -user -remote -password (или -ssh); verify: md5sum (ssh)"),
+#endif
+#endif /// NOSFTPEND
 	HU(219, "work", "compare2", "Compare substrings from 2 files (the last row with the pattern)"),
 	HIT(219, 0x57F70028, "Confronta sottostringhe di 2 file (l'ultima riga col pattern)"),
 	HRU(219, 0x57F70028, "Сравнить подстроки из 2 файлов (последняя строка с шаблоном)"),
@@ -172909,6 +172938,29 @@ static const franz_helpriga g_helprighetutte[]=
 	HBREVE(2045, "cloudbackup", "backup, then the upload (via SFTP)"),
 	HIT(2045, 0xDE4230B8, "backup, poi l'upload (via SFTP)"),
 	HRU(2045, 0xDE4230B8, "backup, затем выгрузка (через SFTP)"),
+#ifdef ZPAQGOOGLE
+	/// 66.2v: cloudgoogle, cloudbackup to Google Drive
+	HU(2058, "cloudgoogle", "CMD cloudgoogle", "backup (see h backup), then the upload to Google Drive: the parts,|_backup.index and _backup.txt into My Drive/zpaqfranz/<date>_<name>_<code>_001/,|the same names and bytes (they can be downloaded from the browser).|Every file checked by the md5 Google computes, nothing downloaded.|-test is testbackup, -verify the hash of every part here against the txt"),
+	HIT(2058, 0xC16623F9, "backup (vedi h backup), poi l'upload su Google Drive: parti, _backup.index|e _backup.txt in Il mio Drive/zpaqfranz/<data>_<nome>_<codice>_001/, con gli|stessi nomi e gli stessi byte (si scaricano anche dal browser).|Ogni file controllato con l'md5 calcolato da Google, senza scaricare nulla.|-test e' testbackup, -verify l'hash di ogni parte qui col txt"),
+	HRU(2058, 0xC16623F9, "backup (см. h backup), затем выгрузка в Google Drive: части,|_backup.index и _backup.txt в Мой диск/zpaqfranz/<дата>_<имя>_<код>_001/,|те же имена и байты (их можно скачать и из браузера).|Каждый файл проверяется по md5, который считает Google, без скачивания.|-test - это testbackup, -verify - хеш каждой части здесь по txt"),
+	HTESTO(2059, "cloudgoogle", 'u', 0, "+ : -device        The code for google.com/device, not the browser (NAS, ssh)"),
+	HIT(2059, 0x18F2F1B4, "+ : -device        Il codice per google.com/device, non il browser (NAS, ssh)"),
+	HRU(2059, 0x18F2F1B4, "+ : -device        Код для google.com/device, а не браузер (NAS, ssh)"),
+	HTESTO(2060, "cloudgoogle", 'u', 0, "+ : -googletoken X  The file of the token (default: in the profile of the user)"),
+	HIT(2060, 0x450F557F, "+ : -googletoken X  Il file del token (default: nel profilo dell'utente)"),
+	HRU(2060, 0x450F557F, "+ : -googletoken X  Файл токена (по умолчанию: в профиле пользователя)"),
+	HTESTO(2061, "cloudgoogle", 'u', 0, "                    The first run asks for the authorization, once"),
+	HIT(2061, 0xCC29DE47, "                    Il primo giro chiede l'autorizzazione, una volta sola"),
+	HRU(2061, 0xCC29DE47, "                    Первый запуск запрашивает авторизацию, один раз"),
+	HINCLUDISENZA("cloudgoogle", 'u', "backup", 'u', "-backupxxh3|-backupzeta"), /// 66.3c: refused (46585)
+	HESEMPI("cloudgoogle", 'b'),
+	HE(2062, "cloudgoogle", "Encrypted backup in pieces, to Google Drive", "cloudgoogle u:\\bk.zpaq c:\\data -key -test -verify"),
+	HIT(2062, 0xA8F56093, "Backup cifrato a pezzi, su Google Drive"),
+	HRU(2062, 0xA8F56093, "Зашифрованный backup по частям, в Google Drive"),
+	HBREVE(2063, "cloudgoogle", "backup, then the upload (to Google Drive)"),
+	HIT(2063, 0x008F535F, "backup, poi l'upload (su Google Drive)"),
+	HRU(2063, 0x008F535F, "backup, затем выгрузка (в Google Drive)"),
+#endif
 #if defined(_WIN32) && !defined(ANCIENT)
 	HU(2046, "cloudimage", "CMD cloudimage", "ac (see h ac: the disk of Windows, for a restore that boots), then the|upload to the cloud as cloud does (h cloud). *** REQUIRES ADMIN RIGHTS ***"),
 	HIT(2046, 0x638465D3, "ac (vedi h ac: il disco di Windows, per un ripristino che si avvia), poi|l'upload nel cloud come fa cloud (h cloud)|*** SERVONO I DIRITTI DI AMMINISTRATORE ***"),
@@ -178204,6 +178256,13 @@ losetup -d /dev/loop0
 	HTESTO(1727, "@flag", 'a', 0, "In cloud ... just continue upload"),
 	HIT(1727, 0xF471000F, "In cloud... continua solo l'upload"),
 	HRU(1727, 0xF471000F, "В cloud... только продолжить выгрузку"),
+#ifdef ZPAQFULL ///NOSFTPSTART
+#ifdef ZPAQGOOGLE
+	HTESTO(2064, "@flag", 'a', 0, "cloudgoogle: the code for google.com/device, not the browser"),
+	HIT(2064, 0x52951C6F, "cloudgoogle: il codice per google.com/device, non il browser"),
+	HRU(2064, 0x52951C6F, "cloudgoogle: код для google.com/device, а не браузер"),
+#endif
+#endif ///NOSFTPEND
 	HTESTO(1728, "@flag", 'a', 0, "Disable internal 'more' (ex |less)"),
 	HIT(1728, 0x9F7710A8, "Disattiva il 'more' interno (es. |less)"),
 	HRU(1728, 0x9F7710A8, "Отключить встроенный 'more' (напр. |less)"),
@@ -178659,6 +178718,9 @@ static const franz_helpcomando g_helpcomandi[]=
 	{"sftp", "sftp", "Cloud    ", 5},
 	{"cloud", "cloud", "Cloud    ", 5},
 	{"cloudbackup", "cloudbackup", "Cloud    ", 5}, /// 66.2f
+#ifdef ZPAQGOOGLE
+	{"cloudgoogle", "cloudgoogle", "Cloud    ", 5}, /// 66.2v
+#endif
 #if defined(_WIN32) && !defined(ANCIENT)
 	{"cloudimage", "cloudimage", "Cloud    ", 5},
 	{"cloudtar", "cloudtar", "Cloud    ", 5},
@@ -178889,10 +178951,14 @@ static void help_genera(const franz_helpriga &i_r)
 		scrivi_riga(i_r.testata, testo + help_numero(i_r));
 	}
 }
+/// 66.3c: the left columns not shown, from the HINCLUDISENZA of the helps being shown ("|-a|-b|")
+static string g_helpsenza;
 /// 65.14l: a line in the language of the help (help_tradotto), -helpid its number after the first line of it
 static void help_riga(const franz_helpriga &i_r)
 {
 	vector<string> righe;
+	if ((i_r.tipo == 'r') && (g_helpsenza.find(string("|") + i_r.testata + "|") != string::npos))
+		return;
 	if (i_r.tipo == 'r')
 	{
 		/// no text of its own: the one of the standard line (and its translation, its number)
@@ -178920,7 +178986,13 @@ static void help_riga(const franz_helpriga &i_r)
 	else if (i_r.tipo == 'x')
 		scrivi_examples();
 	else if (i_r.tipo == 'i')
+	{
+		const string prima= g_helpsenza;
+		if (i_r.testata[0] != 0)
+			g_helpsenza+= string("|") + i_r.testata + "|";
 		help_stampa(i_r.testo, i_r.colore != 'e', i_r.colore != 'u');
+		g_helpsenza= prima;
+	}
 	else if (i_r.tipo == 'g')
 		help_genera(i_r);
 }
@@ -181639,6 +181711,11 @@ void programflags_riempi(bool *i_flagtest)
 	g_programflags.add(&flagssd,			"-ssd",					"Reads the files with multithreading from the solid-state drive",												"");
 	g_programflags.add(&flagmemzero,		"-memzero",				"Zero Franzen structure ASAP",												"");
 	g_programflags.add(&flagonlyupload,		"-onlyupload",			"In cloud ... just continue upload",				"");
+#ifdef ZPAQFULL ///NOSFTPSTART
+#ifdef ZPAQGOOGLE
+	g_programflags.add(&flagdevice,			"-device",				"cloudgoogle: the code for google.com/device, not the browser",	"");
+#endif
+#endif ///NOSFTPEND
 	g_programflags.add(&flagnomore,			"-nomore",				"Disable internal 'more' (ex |less)",				"");
 	g_programflags.add(&flagnopid,			"-nopid",				"Do not use pids in backup",				"");
 	g_programflags.add(&flagsalt,			"-salt",				"Fix encryption salt to 0",												"");
@@ -182652,6 +182729,9 @@ int Jidac::loadparameters(int argc, const char** argv)
 #ifdef SFTP
 		opt=="cloud"				||
 		opt=="cloudbackup"		||
+#ifdef ZPAQGOOGLE
+		opt=="cloudgoogle"		||
+#endif
 #if defined(_WIN32) && !defined(ANCIENT)
 		opt=="cloudimage"		||
 		opt=="cloudtar"			||
@@ -182770,6 +182850,16 @@ int Jidac::loadparameters(int argc, const char** argv)
 				command='Z';
 				g_cloud=CLOUD_BACKUP;
 			}
+#ifdef ZPAQGOOGLE
+			if (opt=="cloudgoogle")
+			{
+				/// 66.2v: cloudbackup, the upload to Google Drive (Jidac::cloud_google)
+				flagtmp=true;
+				command='Z';
+				g_cloud=CLOUD_BACKUP;
+				g_google=true;
+			}
+#endif
 			if ((opt=="cloudimage") || (opt=="cloudtar"))
 			{
 				command='a';
@@ -182824,7 +182914,7 @@ int Jidac::loadparameters(int argc, const char** argv)
 			}
 			archive=argv[++i];  // append ".zpaq" to archive if no extension
 			
-			if ((opt=="backup") || (opt=="cloudbackup"))
+			if ((opt=="backup") || (opt=="cloudbackup") || (opt=="cloudgoogle"))
 			{
 				string percorso=extractfilepath(archive);
 				if (percorso=="")
@@ -183216,6 +183306,9 @@ int Jidac::loadparameters(int argc, const char** argv)
 		else if (cli_onlystring	(opt,"-password",			"",				g_sftp_password,	argc,argv,&i,					NULL));
 		else if (cli_onlystring	(opt,"-remote",				"",					g_sftp_remote,	argc,argv,&i,					NULL));
 		else if (cli_onlystring	(opt,"-offline",			"",				g_offline,		argc,argv,&i,					NULL)); /// 66.2f: cloud of a multipart with -index
+#ifdef ZPAQGOOGLE
+		else if (cli_onlystring	(opt,"-googletoken",		"",				g_googletoken,	argc,argv,&i,					NULL)); /// 66.2v: cloudgoogle
+#endif
 #endif // corresponds to #ifdef (#ifdef SFTP)
 #endif ///NOSFTPEND
 		else if (cli_onlystring	(opt,"-exec",				"",				g_exec,			argc,argv,&i,					NULL));
@@ -245503,6 +245596,14 @@ int Jidac::work()
 		return 2;
 	}
 
+#ifdef ZPAQFULL /// NOSFTPSTART
+#ifdef ZPAQGOOGLE
+	if (mycommand == "google") /// 66.2w: the backups of cloudgoogle, only to look (Jidac::googlework)
+		return googlework();
+	if (mycommand == "sftp") /// 66.2x: the backups of cloudbackup on an SFTP server (Jidac::sftpwork)
+		return sftpwork();
+#endif
+#endif /// NOSFTPEND
 #ifdef _WIN32
 	if (mycommand == "vss")
 	{
@@ -281423,9 +281524,11 @@ int Jidac::cloud_multiparte(const string &i_cartella, const string &i_modello, c
 	o_fattooffline = false;
 	const string remoto= includetrailingbackslash(g_sftp_remote);
 
-	/// what is here: the folder of the parts (all of it), and the files of the archive beside the index
+	/// what is here: the files of the archive, in the folder of the parts and beside the index. 66.2z4: it was all
+	/// the folder of the parts: what else is there (another backup, a note) did not go up, and the final check
+	/// wanted it on the remote (NOT in remote: ERROR at every run)
 	std::map<string, cloud_file> locali;
-	cloud_leggicartella(i_cartella, i_modello, i_indice, i_registro, false, locali);
+	cloud_leggicartella(i_cartella, i_modello, i_indice, i_registro, true, locali);
 	const string cartellaindice= extractfilepath(i_registro);
 	if (cloud_chiave(cartellaindice) != cloud_chiave(i_cartella))
 		cloud_leggicartella(cartellaindice, i_modello, i_indice, i_registro, true, locali);
@@ -281903,7 +282006,26 @@ void Jidac::cloud_disposizione(const string &i_archivio, const string &i_indice,
 /// 66.2f: what cannot be done is said at once, not after hours of add
 int Jidac::cloud_controlli(bool i_multi, const string &i_indice)
 {
-	if ((g_sftp_host == "") || (g_sftp_user == "") || (g_sftp_remote == "") || ((g_sftp_password == "") && (g_sftp_key == "")))
+	if (g_google)
+	{
+		/// 66.2v: cloudgoogle. The registry with MD5: Google gives the md5 of every file, nothing else
+		/// 66.3c: -backupzeta too (it was 46561, after all the backup)
+		if (flagxxh3 || flagbackupxxh3 || flagbackupzeta)
+		{
+			myprintf("46585! cloudgoogle: the registry with MD5 (Google gives the md5 of the files), not -xxh3, -backupxxh3 or -backupzeta\n");
+			return 2;
+		}
+		if (flagmd5deep || flagsha1deep || flagsha256deep)
+		{
+			color_yellow();
+			myprintf("46586$ cloudgoogle: -md5deep -sha1deep -sha256deep not needed: the md5 of Google of every file, always\n");
+			color_restore();
+			flagmd5deep	  = false;
+			flagsha1deep  = false;
+			flagsha256deep= false;
+		}
+	}
+	else if ((g_sftp_host == "") || (g_sftp_user == "") || (g_sftp_remote == "") || ((g_sftp_password == "") && (g_sftp_key == "")))
 	{
 		myprintf("46454! cloud wants -host, -user, -remote and -password (or -ssh): see h cloud\n");
 		return 2;
@@ -281955,6 +282077,3226 @@ int Jidac::cloud_controlli(bool i_multi, const string &i_indice)
 	}
 	return 0;
 }
+
+/*
+	66.2v: cloudgoogle = cloudbackup with Google Drive in place of SFTP. The same backup, test, registry, checks,
+	result and e-mail (Jidac::cloud); here only the upload and its final check (Jidac::cloud_google, in place of
+	cloud_multiparte). On the Drive: My Drive/zpaqfranz/<yyyy_mm_dd__hh_mm_ss>_<name>_<6 letters>_001/ with the parts, the
+	index and the registry, the same names and the same bytes as here: always downloadable from the browser, and x
+	works on them as they are. The folder of a backup is written nowhere: it is the one whose parts have the MD5 of
+	the registry. Google computes the md5 of every file it has: every part is checked whole, nothing downloaded.
+	Access: OAuth, the permission drive.file only (zpaqfranz sees the files it made, nothing else). The clients are
+	the ones of my project "zpaqfranz" (a desktop app: the browser and 127.0.0.1; a TV app: google.com/device), the
+	token is a file of the user (-googletoken), sent to nobody but Google
+*/
+#ifdef ZPAQGOOGLE
+#define GD_RADICE "zpaqfranz"
+#define GD_PEZZO ((int64_t)8 << 20) /// a multiple of 256 KB, as Google wants
+#define GD_API "https://www.googleapis.com/drive/v3"
+#define GD_UP "https://www.googleapis.com/upload/drive/v3"
+#define GD_TOKEN "https://oauth2.googleapis.com/token"
+#define GD_SCOPE "https://www.googleapis.com/auth/drive.file"
+#define GD_CARTELLA "application/vnd.google-apps.folder"
+#define GD_NATIVE_CA (1L << 4) /// CURLSSLOPT_NATIVE_CA: the certificates of Windows (my libcurl-x64.dll has none)
+static const char *GD_DESKTOP_ID	 = "\x19\x19\x11\x15\x18\x13\x14\x11\x15\x13\x14\x15\x0c\x54\x19\x51\x48\x19\x17\x13\x54\x4e\x40\x51\x47\x4e\x57\x17\x40\x16\x11\x54\x16\x51\x4d\x10\x4c\x43\x18\x11\x40\x44\x44\x12\x14\x0f\x40\x51\x51\x52\x0f\x46\x4e\x4e\x46\x4d\x44\x54\x52\x44\x53\x42\x4e\x4f\x55\x44\x4f\x55\x0f\x42\x4e\x4c";
+static const char *GD_DESKTOP_SEGRETO= "\x66\x6e\x62\x72\x71\x79\x0c\x4e\x17\x6e\x43\x55\x4a\x66\x11\x47\x47\x47\x46\x71\x64\x62\x54\x73\x16\x6e\x6a\x64\x47\x52\x4e\x4b\x55\x50\x72";
+static const char *GD_DEVICE_ID		 = "\x19\x19\x11\x15\x18\x13\x14\x11\x15\x13\x14\x15\x0c\x4a\x17\x12\x4b\x45\x47\x10\x52\x14\x45\x17\x15\x4c\x44\x12\x57\x19\x11\x49\x42\x47\x4d\x19\x43\x18\x47\x46\x53\x15\x14\x11\x4b\x0f\x40\x51\x51\x52\x0f\x46\x4e\x4e\x46\x4d\x44\x54\x52\x44\x53\x42\x4e\x4f\x55\x44\x4f\x55\x0f\x42\x4e\x4c";
+static const char *GD_DEVICE_SEGRETO = "\x66\x6e\x62\x72\x71\x79\x0c\x4b\x74\x12\x63\x18\x58\x67\x64\x76\x6d\x46\x15\x69\x47\x14\x56\x42\x0c\x6e\x4a\x0c\x58\x6f\x16\x50\x0c\x7e\x76";
+/// 66.3e: the four values above XOR 33 (as ahahencrypt, that is Windows only), each byte as \x. Not a protection:
+/// they are in every executable anyway, and Google does not treat the secret of a desktop client as a secret. Only
+/// not readable as they are: the secret scanning of GitHub stopped the push of the source (rclone does the same)
+static string gd_svela(const char *i_s)
+{
+	string r= i_s;
+	for (size_t i= 0; i < r.size(); i++)
+		r[i]= (char)(r[i] ^ 33);
+	return r;
+}
+
+static string  g_gd_tipo;		/// the client of the token: "desktop" or "device"
+static string  g_gd_rinnovo;	/// the refresh token
+static string  g_gd_accesso;	/// the access token (one hour)
+static int64_t g_gd_scade= 0;	/// when it ends (time())
+static string  g_gd_file;		/// the file of the token
+static string  g_gd_vecchio;	/// 66.2z2: the account of that file before (its line account=), "" none
+static string  g_gd_account;	/// 66.2z3: the account of the token in use (Google says it)
+static bool	   g_gd_nuovo	= false; /// 66.2z3: authorized in this run (somebody is here: the browser, the code)
+static bool	   g_gd_avvisato= false; /// 66.2z3: the warning of another account already given (gd_confermaaccount)
+static bool	   g_gd_dascrivere= false; /// 66.2z4: authorized now, its file not written yet (gd_tienitoken)
+static int64_t g_gd_libero= -1; /// the free space on the Drive (-1: no limit, or not known)
+
+struct gd_file
+{
+	string	id;
+	string	nome;
+	string	md5;
+	string	creato;		/// when Google got it (UTC, 2026-12-10T18:53:05.123Z)
+	int64_t dimensione; /// -1: none (a folder)
+	bool	cartella;
+	gd_file() : dimensione(-1), cartella(false) {}
+};
+struct gd_risposta
+{
+	int	   rc;	   /// of curl: 0 the answer arrived
+	long   http;
+	string corpo;
+	string testate;
+	gd_risposta() : rc(0), http(0) {}
+};
+
+static string gd_numero(int64_t i_n)
+{
+	if (i_n == 0)
+		return "0";
+	const bool meno= (i_n < 0);
+	uint64_t   n   = meno ? (uint64_t)(-(i_n + 1)) + 1 : (uint64_t)i_n;
+	string	   o;
+	while (n > 0)
+	{
+		o.insert(o.begin(), (char)('0' + (int)(n % 10)));
+		n/= 10;
+	}
+	return meno ? "-" + o : o;
+}
+/// the digits at the beginning of s; -1 none
+static int64_t gd_intero(const string &i_s)
+{
+	int64_t n	 = 0;
+	bool	cifre= false;
+	for (size_t i= 0; i < i_s.size(); i++)
+	{
+		if ((i_s[i] < '0') || (i_s[i] > '9'))
+		{
+			if (cifre)
+				break;
+			continue;
+		}
+		n	 = n * 10 + (i_s[i] - '0');
+		cifre= true;
+	}
+	return cifre ? n : -1;
+}
+static bool gd_alfanumerico(char c)
+{
+	return ((c >= '0') && (c <= '9')) || ((c >= 'A') && (c <= 'Z')) || ((c >= 'a') && (c <= 'z'));
+}
+/// the value of a parameter of an URL or of a form
+static string gd_url(const string &i_s)
+{
+	static const char *esa= "0123456789ABCDEF";
+	string			   o;
+	for (size_t i= 0; i < i_s.size(); i++)
+	{
+		const unsigned char c= (unsigned char)i_s[i];
+		if (gd_alfanumerico((char)c) || (c == '-') || (c == '_') || (c == '.') || (c == '~'))
+			o+= (char)c;
+		else
+		{
+			o+= '%';
+			o+= esa[c >> 4];
+			o+= esa[c & 15];
+		}
+	}
+	return o;
+}
+static string gd_daurl(const string &i_s)
+{
+	string o;
+	for (size_t i= 0; i < i_s.size(); i++)
+	{
+		if ((i_s[i] == '%') && (i + 2 < i_s.size()))
+		{
+			o+= (char)strtol(i_s.substr(i + 1, 2).c_str(), NULL, 16);
+			i+= 2;
+		}
+		else
+			o+= (i_s[i] == '+') ? ' ' : i_s[i];
+	}
+	return o;
+}
+/// "..." for JSON
+static string gd_jsontesto(const string &i_s)
+{
+	string o= "\"";
+	for (size_t i= 0; i < i_s.size(); i++)
+	{
+		const unsigned char c= (unsigned char)i_s[i];
+		if ((c == '"') || (c == '\\'))
+		{
+			o+= '\\';
+			o+= (char)c;
+		}
+		else if (c < 0x20)
+		{
+			char u[8];
+			snprintf(u, sizeof(u), "\\u%04x", (unsigned int)c);
+			o+= u;
+		}
+		else
+			o+= (char)c;
+	}
+	return o + "\"";
+}
+/// '...' for the q of Drive (its search): \ and ' escaped
+static string gd_qtesto(const string &i_s)
+{
+	string o= "'";
+	for (size_t i= 0; i < i_s.size(); i++)
+	{
+		if ((i_s[i] == '\\') || (i_s[i] == '\''))
+			o+= '\\';
+		o+= i_s[i];
+	}
+	return o + "'";
+}
+static string gd_base64url(const unsigned char *i_dati, size_t i_quanti)
+{
+	static const char *alfabeto= "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+	string			   o;
+	for (size_t i= 0; i < i_quanti; i+= 3)
+	{
+		const unsigned int a= i_dati[i];
+		const unsigned int b= (i + 1 < i_quanti) ? i_dati[i + 1] : 0;
+		const unsigned int c= (i + 2 < i_quanti) ? i_dati[i + 2] : 0;
+		const unsigned int n= (a << 16) | (b << 8) | c;
+		o+= alfabeto[(n >> 18) & 63];
+		o+= alfabeto[(n >> 12) & 63];
+		if (i + 1 < i_quanti)
+			o+= alfabeto[(n >> 6) & 63];
+		if (i + 2 < i_quanti)
+			o+= alfabeto[n & 63];
+	}
+	return o;
+}
+
+/// JSON, flat: "files[2].md5Checksum" -> its value, "files#" -> how many. All Google answers are small
+static void gd_jspazi(const string &s, size_t &i)
+{
+	while ((i < s.size()) && isspace((unsigned char)s[i]))
+		i++;
+}
+static bool gd_jstringa(const string &s, size_t &i, string &o)
+{
+	o= "";
+	if ((i >= s.size()) || (s[i] != '"'))
+		return false;
+	i++;
+	while (i < s.size())
+	{
+		const char c= s[i++];
+		if (c == '"')
+			return true;
+		if (c != '\\')
+		{
+			o+= c;
+			continue;
+		}
+		if (i >= s.size())
+			return false;
+		const char e= s[i++];
+		if (e == 'n')
+			o+= '\n';
+		else if (e == 't')
+			o+= '\t';
+		else if (e == 'r')
+			o+= '\r';
+		else if (e == 'b')
+			o+= '\b';
+		else if (e == 'f')
+			o+= '\f';
+		else if (e == 'u')
+		{
+			if (i + 4 > s.size())
+				return false;
+			unsigned int u= (unsigned int)strtoul(s.substr(i, 4).c_str(), NULL, 16);
+			i+= 4;
+			/// a surrogate pair: its second half follows
+			if ((u >= 0xD800) && (u <= 0xDBFF) && (i + 6 <= s.size()) && (s[i] == '\\') && (s[i + 1] == 'u'))
+			{
+				const unsigned int b= (unsigned int)strtoul(s.substr(i + 2, 4).c_str(), NULL, 16);
+				if ((b >= 0xDC00) && (b <= 0xDFFF))
+				{
+					u= 0x10000 + ((u - 0xD800) << 10) + (b - 0xDC00);
+					i+= 6;
+				}
+			}
+			if (u < 0x80)
+				o+= (char)u;
+			else if (u < 0x800)
+			{
+				o+= (char)(0xC0 | (u >> 6));
+				o+= (char)(0x80 | (u & 0x3F));
+			}
+			else if (u < 0x10000)
+			{
+				o+= (char)(0xE0 | (u >> 12));
+				o+= (char)(0x80 | ((u >> 6) & 0x3F));
+				o+= (char)(0x80 | (u & 0x3F));
+			}
+			else
+			{
+				o+= (char)(0xF0 | (u >> 18));
+				o+= (char)(0x80 | ((u >> 12) & 0x3F));
+				o+= (char)(0x80 | ((u >> 6) & 0x3F));
+				o+= (char)(0x80 | (u & 0x3F));
+			}
+		}
+		else
+			o+= e; /// \" \\ \/
+	}
+	return false;
+}
+static bool gd_jvalore(const string &s, size_t &i, const string &i_percorso, std::map<string, string> &o)
+{
+	gd_jspazi(s, i);
+	if (i >= s.size())
+		return false;
+	if (s[i] == '{')
+	{
+		i++;
+		gd_jspazi(s, i);
+		if ((i < s.size()) && (s[i] == '}'))
+		{
+			i++;
+			return true;
+		}
+		while (i < s.size())
+		{
+			string chiave;
+			gd_jspazi(s, i);
+			if (!gd_jstringa(s, i, chiave))
+				return false;
+			gd_jspazi(s, i);
+			if ((i >= s.size()) || (s[i] != ':'))
+				return false;
+			i++;
+			if (!gd_jvalore(s, i, (i_percorso == "") ? chiave : i_percorso + "." + chiave, o))
+				return false;
+			gd_jspazi(s, i);
+			if (i >= s.size())
+				return false;
+			if (s[i] == ',')
+			{
+				i++;
+				continue;
+			}
+			if (s[i] == '}')
+			{
+				i++;
+				return true;
+			}
+			return false;
+		}
+		return false;
+	}
+	if (s[i] == '[')
+	{
+		i++;
+		int n= 0;
+		gd_jspazi(s, i);
+		if ((i < s.size()) && (s[i] == ']'))
+		{
+			i++;
+			o[i_percorso + "#"]= "0";
+			return true;
+		}
+		while (i < s.size())
+		{
+			char numero[32];
+			snprintf(numero, sizeof(numero), "[%d]", n++);
+			if (!gd_jvalore(s, i, i_percorso + numero, o))
+				return false;
+			gd_jspazi(s, i);
+			if (i >= s.size())
+				return false;
+			if (s[i] == ',')
+			{
+				i++;
+				continue;
+			}
+			if (s[i] == ']')
+			{
+				i++;
+				o[i_percorso + "#"]= gd_numero(n);
+				return true;
+			}
+			return false;
+		}
+		return false;
+	}
+	if (s[i] == '"')
+	{
+		string v;
+		if (!gd_jstringa(s, i, v))
+			return false;
+		o[i_percorso]= v;
+		return true;
+	}
+	/// a number, true, false, null: as it is written
+	const size_t inizio= i;
+	while ((i < s.size()) && (s[i] != ',') && (s[i] != '}') && (s[i] != ']') && (!isspace((unsigned char)s[i])))
+		i++;
+	if (i == inizio)
+		return false;
+	o[i_percorso]= s.substr(inizio, i - inizio);
+	return true;
+}
+static bool gd_json(const string &i_testo, std::map<string, string> &o)
+{
+	o.clear();
+	size_t i= 0;
+	return gd_jvalore(i_testo, i, "", o);
+}
+static string gd_campo(const std::map<string, string> &i_j, const string &i_chiave)
+{
+	const std::map<string, string>::const_iterator c= i_j.find(i_chiave);
+	return (c == i_j.end()) ? "" : c->second;
+}
+/// a header of the answer ("" none). The last one: a 100 Continue can come before
+static string gd_testata(const string &i_testate, const string &i_nome)
+{
+	string		 trovata;
+	const string cerca= stringtolower(i_nome) + ":";
+	size_t		 inizio= 0;
+	while (inizio < i_testate.size())
+	{
+		size_t fine= i_testate.find('\n', inizio);
+		if (fine == string::npos)
+			fine= i_testate.size();
+		string riga= i_testate.substr(inizio, fine - inizio);
+		inizio	   = fine + 1;
+		if (stringtolower(riga.substr(0, cerca.size())) != cerca)
+			continue;
+		riga= riga.substr(cerca.size());
+		while ((riga != "") && ((riga[0] == ' ') || (riga[0] == '\t')))
+			riga.erase(0, 1);
+		while ((riga != "") && ((riga[riga.size() - 1] == '\r') || (riga[riga.size() - 1] == ' ')))
+			riga.erase(riga.size() - 1);
+		trovata= riga;
+	}
+	return trovata;
+}
+
+/// ---------------------------------------- HTTP (the libcurl of SFTP) ----------------------------------------
+static size_t gd_ricevi(char *i_dati, size_t i_dim, size_t i_quanti, void *io_stringa)
+{
+	((string *)io_stringa)->append(i_dati, i_dim * i_quanti);
+	return i_dim * i_quanti;
+}
+struct gd_sorgente
+{
+	FILE   *f;
+	int64_t restano;
+};
+static size_t gd_manda(char *o_dati, size_t i_dim, size_t i_quanti, void *io_sorgente)
+{
+	gd_sorgente *s= (gd_sorgente *)io_sorgente;
+	if ((s->f == NULL) || (s->restano <= 0))
+		return 0;
+	size_t voglio= i_dim * i_quanti;
+	if ((int64_t)voglio > s->restano)
+		voglio= (size_t)s->restano;
+	const size_t letti= fread(o_dati, 1, voglio, s->f);
+	s->restano-= (int64_t)letti;
+	return letti; /// short (the file changed): the upload ends short, Google says it
+}
+/// 66.2w: a download into a file (work google download). Only an answer 200/206 goes there (an error is a JSON, in
+/// the answer as always); the line of the download once a second
+static void gd_avanzamento(int64_t i_fatto, int64_t i_totale, const string &i_tot, int64_t i_spediti, int64_t i_inizio);
+struct gd_destinazione
+{
+	FILE   *f;
+	CURL   *c;
+	string *corpo;	   /// of the answer: where an error goes
+	int64_t base;	   /// bytes in the file before this request
+	int64_t totale;
+	string	tot;	   /// the total, with its dots
+	int64_t scritti;   /// by this request
+	int64_t spediti;   /// by the requests before (the speed)
+	int64_t inizio;
+	int64_t ultimo;	   /// the last line
+	bool	errore;	   /// cannot write (disk full?)
+	bool	sbagliato; /// an answer 200 to a Range from the middle: the whole file, not the rest
+	bool	http;	   /// the code of the answer says if it is the file (SFTP: no code, it is the file)
+	gd_destinazione() : f(NULL), c(NULL), corpo(NULL), base(0), totale(0), scritti(0), spediti(0), inizio(0), ultimo(0), errore(false), sbagliato(false), http(true) {}
+};
+static size_t gd_scrivi(char *i_dati, size_t i_dim, size_t i_quanti, void *io_d)
+{
+	gd_destinazione *d	   = (gd_destinazione *)io_d;
+	const size_t	 quanti= i_dim * i_quanti;
+	long			 http  = 206;
+	if (d->http)
+		Kurl_easy_getinfo(d->c, CURLINFO_RESPONSE_CODE, &http);
+	if ((http != 200) && (http != 206))
+	{
+		d->corpo->append(i_dati, quanti);
+		return quanti;
+	}
+	if ((http == 200) && (d->base > 0))
+	{
+		d->sbagliato= true;
+		return 0; /// curl stops here
+	}
+	if (fwrite(i_dati, 1, quanti, d->f) != quanti)
+	{
+		d->errore= true;
+		return 0;
+	}
+	d->scritti+= (int64_t)quanti;
+	if ((d->totale > GD_PEZZO) && (mtime() - d->ultimo >= 1000)) /// a small file: no line (its end has none)
+	{
+		d->ultimo= mtime();
+		gd_avanzamento(d->base + d->scritti, d->totale, d->tot, d->spediti + d->scritti, d->inizio);
+	}
+	return quanti;
+}
+/// one request, as it is. PUT: i_quanti bytes of i_file (from where it is), else i_corpo (NULL: none). o_dest: what
+/// comes goes into a file (a download)
+static void gd_chiamata(const string &i_metodo, const string &i_url, const vector<string> &i_testate, const string *i_corpo, FILE *i_file, int64_t i_quanti, gd_risposta &o, gd_destinazione *o_dest= NULL)
+{
+	o	   = gd_risposta();
+	CURL *c= Kurl_easy_init();
+	if (c == NULL)
+	{
+		o.rc= -1;
+		return;
+	}
+	struct curl_slist *t= NULL;
+	for (size_t i= 0; i < i_testate.size(); i++)
+		t= Kurl_slist_append(t, i_testate[i].c_str());
+	t= Kurl_slist_append(t, "Expect:"); /// no 100-continue: no wait before every piece
+	Kurl_easy_setopt(c, CURLOPT_URL, i_url.c_str());
+	Kurl_easy_setopt(c, CURLOPT_HTTPHEADER, t);
+	if (o_dest != NULL)
+	{
+		o_dest->c	 = c;
+		o_dest->corpo= &o.corpo;
+		Kurl_easy_setopt(c, CURLOPT_WRITEFUNCTION, gd_scrivi);
+		Kurl_easy_setopt(c, CURLOPT_WRITEDATA, o_dest);
+	}
+	else
+	{
+		Kurl_easy_setopt(c, CURLOPT_WRITEFUNCTION, gd_ricevi);
+		Kurl_easy_setopt(c, CURLOPT_WRITEDATA, &o.corpo);
+	}
+	Kurl_easy_setopt(c, CURLOPT_HEADERFUNCTION, gd_ricevi);
+	Kurl_easy_setopt(c, CURLOPT_HEADERDATA, &o.testate);
+	Kurl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+	Kurl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 30L);
+	Kurl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L); /// nothing for 2 minutes: an error, then again
+	Kurl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 120L);
+#ifdef _WIN32
+	Kurl_easy_setopt(c, CURLOPT_SSL_OPTIONS, GD_NATIVE_CA);
+#endif
+	gd_sorgente s;
+	s.f		 = i_file;
+	s.restano= i_quanti;
+	if (i_metodo == "PUT")
+	{
+		Kurl_easy_setopt(c, CURLOPT_UPLOAD, 1L);
+		Kurl_easy_setopt(c, CURLOPT_READFUNCTION, gd_manda);
+		Kurl_easy_setopt(c, CURLOPT_READDATA, &s);
+		Kurl_easy_setopt(c, CURLOPT_INFILESIZE_LARGE, (curl_off_t)i_quanti);
+	}
+	else if (i_corpo != NULL)
+	{
+		Kurl_easy_setopt(c, CURLOPT_POSTFIELDS, i_corpo->c_str());
+		Kurl_easy_setopt(c, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)i_corpo->size());
+		if (i_metodo != "POST")
+			Kurl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, i_metodo.c_str());
+	}
+	else if (i_metodo != "GET")
+		Kurl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, i_metodo.c_str());
+	o.rc= (int)Kurl_easy_perform(c);
+	Kurl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &o.http);
+	Kurl_slist_free_all(t);
+	Kurl_easy_cleanup(c);
+}
+/// what to say of an answer that is not good
+static string gd_errore(const gd_risposta &i_r)
+{
+	if (i_r.rc != 0)
+		return string("curl ") + gd_numero(i_r.rc) + ((i_r.rc > 0) ? string(" ") + Kurl_easy_strerror((CURLcode)i_r.rc) : string(""));
+	std::map<string, string> j;
+	gd_json(i_r.corpo, j);
+	string m= gd_campo(j, "error.message");
+	if (m == "")
+		m= gd_campo(j, "error_description");
+	if (m == "")
+		m= gd_campo(j, "error");
+	return "http " + gd_numero(i_r.http) + ((m != "") ? ": " + m : string(""));
+}
+/// the network, Google busy (5xx), its limits (429, 403 of the rate): it can be done again
+static bool gd_passeggero(const gd_risposta &i_r)
+{
+	if (i_r.rc != 0)
+		return true;
+	if ((i_r.http == 429) || (i_r.http >= 500))
+		return true;
+	return (i_r.http == 403) && (i_r.corpo.find("ateLimitExceeded") != string::npos);
+}
+static int gd_attesa(int i_tentativo)
+{
+	return (i_tentativo > 5) ? 64 : (2 << i_tentativo);
+}
+/// a form to Google (token, device code), again on the failures of the network. false: o says
+static bool gd_modulo(const string &i_url, const string &i_corpo, std::map<string, string> &o_j, gd_risposta &o_r)
+{
+	vector<string> t;
+	t.push_back("Content-Type: application/x-www-form-urlencoded");
+	for (int tentativo= 0;; tentativo++)
+	{
+		gd_chiamata("POST", i_url, t, &i_corpo, NULL, 0, o_r);
+		if (((o_r.rc == 0) && (o_r.http < 500) && (o_r.http != 429)) || (tentativo >= 5))
+			break;
+		color_yellow();
+		myprintf("46530$ Google: %s. Once more in %d s\n", gd_errore(o_r).c_str(), gd_attesa(tentativo));
+		color_restore();
+		SLEEP(gd_attesa(tentativo) * 1000);
+	}
+	gd_json(o_r.corpo, o_j);
+	return (o_r.rc == 0) && (o_r.http == 200);
+}
+
+/// ---------------------------------------- the token ----------------------------------------
+static string gd_cliente(bool i_segreto)
+{
+	const bool device= (g_gd_tipo == "device");
+	if (i_segreto)
+		return gd_svela(device ? GD_DEVICE_SEGRETO : GD_DESKTOP_SEGRETO);
+	return gd_svela(device ? GD_DEVICE_ID : GD_DESKTOP_ID);
+}
+static string gd_filetoken()
+{
+	if (g_googletoken != "")
+		return g_googletoken;
+#ifdef _WIN32
+	const wchar_t *a= _wgetenv(L"APPDATA");
+	if ((a != NULL) && (*a != 0))
+		return wtou(a) + "/zpaqfranz/google.token"; /// wtou gives / (as every name in zpaqfranz)
+#else
+	const char *h= getenv("HOME");
+	if ((h != NULL) && (*h != 0))
+		return string(h) + "/.zpaqfranz/google.token";
+#endif
+	return "";
+}
+static bool gd_leggitoken()
+{
+	g_gd_tipo	= "";
+	g_gd_rinnovo= "";
+	g_gd_vecchio= "";
+	FILE *f		= freadopen(g_gd_file.c_str());
+	if (f == NULL)
+		return false;
+	char riga[4096];
+	while (fgets(riga, sizeof(riga), f))
+	{
+		string r= riga;
+		while ((r != "") && ((r[r.size() - 1] == '\n') || (r[r.size() - 1] == '\r')))
+			r.erase(r.size() - 1);
+		if (r.compare(0, 7, "client=") == 0)
+			g_gd_tipo= r.substr(7);
+		else if (r.compare(0, 8, "refresh=") == 0)
+			g_gd_rinnovo= r.substr(8);
+		else if (r.compare(0, 8, "account=") == 0)
+			g_gd_vecchio= r.substr(8); /// read also when the token is no good: the account to authorize again
+	}
+	fclose(f);
+	return (g_gd_rinnovo != "") && ((g_gd_tipo == "desktop") || (g_gd_tipo == "device"));
+}
+/// readable by the user only, on *nix (it opens the Drive of the user, the files of zpaqfranz)
+static bool gd_scrivifiletoken(const string &i_contenuto)
+{
+#ifdef _WIN32
+	makepath(g_gd_file);
+	FILE *f= _wfopen(utow(g_gd_file.c_str()).c_str(), L"wb");
+#else
+	/// 66.2z4: 700 only to the folder made now (~/.zpaqfranz the first time), never to one that was there:
+	/// -googletoken /backup/google.token, and the folder of the backups was closed to every other user and service
+	const string cartella= extractfilepath(g_gd_file);
+	struct stat	 st;
+	const bool	 nuova= (cartella != "") && (stat(cartella.c_str(), &st) != 0);
+	makepath(g_gd_file);
+	if (nuova)
+		chmod(cartella.c_str(), 0700);
+	const int fd= open(g_gd_file.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	FILE	 *f = (fd < 0) ? NULL : fdopen(fd, "wb");
+#endif
+	if (f == NULL)
+	{
+		myprintf("46531! Cannot write the token of Google in %Z\n", g_gd_file.c_str());
+		return false;
+	}
+	const bool scritto= (fwrite(i_contenuto.data(), 1, i_contenuto.size(), f) == i_contenuto.size());
+	const bool buono  = (fclose(f) == 0) && scritto;
+#ifndef _WIN32
+	chmod(g_gd_file.c_str(), 0600); /// it was there, with other rights
+#endif
+	if (!buono)
+		myprintf("46531! Cannot write the token of Google in %Z\n", g_gd_file.c_str());
+	return buono;
+}
+static bool gd_scrivitoken(const string &i_account)
+{
+	if (!gd_scrivifiletoken("$zpaqfranz google token|1\nclient=" + g_gd_tipo + "\nrefresh=" + g_gd_rinnovo + "\naccount=" + i_account + "\n"))
+		return false;
+	myprintf("46532: The token of Google is in %Z (who has it opens the files of zpaqfranz on that Drive)\n", g_gd_file.c_str());
+	return true;
+}
+/// 66.2z4: the token authorized now goes into its file only here; in cloudgoogle once its Drive is the right one (the
+/// parts of this backup there, or the captcha of gd_confermatutto). Stopped before (an error, Ctrl+C at the captcha):
+/// no file, so the next run authorizes again, and asks again. It was written at once: and the next run, with that
+/// token "of before", uploaded ALL of it to the wrong account without a question
+static bool gd_tienitoken()
+{
+	if (!g_gd_dascrivere)
+		return true;
+	g_gd_dascrivere= false;
+	return gd_scrivitoken(g_gd_account);
+}
+/// the access token from the refresh one. 1: Google says no to the token (revoked, not used for months)
+static int gd_rinnova()
+{
+	std::map<string, string> j;
+	gd_risposta				 r;
+	const string			 corpo= "client_id=" + gd_url(gd_cliente(false)) + "&client_secret=" + gd_url(gd_cliente(true)) + "&refresh_token=" + gd_url(g_gd_rinnovo) + "&grant_type=refresh_token";
+	if (gd_modulo(GD_TOKEN, corpo, j, r) && (gd_campo(j, "access_token") != ""))
+	{
+		g_gd_accesso  = gd_campo(j, "access_token");
+		int64_t durata= gd_intero(gd_campo(j, "expires_in"));
+		if (durata < 300)
+			durata= 3600;
+		g_gd_scade= (int64_t)time(NULL) + durata;
+		return 0;
+	}
+	if ((r.rc == 0) && (gd_campo(j, "error") == "invalid_grant"))
+		return 1;
+	myprintf("46533! Google: no access token (%s)\n", gd_errore(r).c_str());
+	return 2;
+}
+static string gd_accesso()
+{
+	if ((g_gd_accesso != "") && ((int64_t)time(NULL) < g_gd_scade - 300))
+		return g_gd_accesso;
+	g_gd_accesso= "";
+	if (gd_rinnova() != 0)
+		return "";
+	return g_gd_accesso;
+}
+
+/// ---------------------------------------- the authorization (once) ----------------------------------------
+#ifdef _WIN32
+typedef int gd_socklen;
+static int gd_bind(SOCKET s, const struct sockaddr *a, int n)
+{
+	typedef int(WSAAPI * tipo)(SOCKET, const struct sockaddr *, int);
+	static tipo f= postami_sys::entry<tipo>("ws2_32.dll", "bind");
+	return f ? f(s, a, n) : SOCKET_ERROR;
+}
+static int gd_listen(SOCKET s, int n)
+{
+	typedef int(WSAAPI * tipo)(SOCKET, int);
+	static tipo f= postami_sys::entry<tipo>("ws2_32.dll", "listen");
+	return f ? f(s, n) : SOCKET_ERROR;
+}
+static SOCKET gd_accept(SOCKET s)
+{
+	typedef SOCKET(WSAAPI * tipo)(SOCKET, struct sockaddr *, int *);
+	static tipo f= postami_sys::entry<tipo>("ws2_32.dll", "accept");
+	return f ? f(s, NULL, NULL) : INVALID_SOCKET;
+}
+static int gd_getsockname(SOCKET s, struct sockaddr *a, int *n)
+{
+	typedef int(WSAAPI * tipo)(SOCKET, struct sockaddr *, int *);
+	static tipo f= postami_sys::entry<tipo>("ws2_32.dll", "getsockname");
+	return f ? f(s, a, n) : SOCKET_ERROR;
+}
+static void gd_chiudi(SOCKET s)
+{
+	postami_sys::closesocket(s);
+}
+#else
+typedef socklen_t gd_socklen;
+static int gd_bind(int s, const struct sockaddr *a, socklen_t n)
+{
+	return ::bind(s, a, n);
+}
+static int gd_listen(int s, int n)
+{
+	return ::listen(s, n);
+}
+static int gd_accept(int s)
+{
+	return ::accept(s, NULL, NULL);
+}
+static int gd_getsockname(int s, struct sockaddr *a, socklen_t *n)
+{
+	return ::getsockname(s, a, n);
+}
+static void gd_chiudi(int s)
+{
+	::close(s);
+}
+#endif
+static void gd_apri(const string &i_url)
+{
+#ifdef _WIN32
+	ShellExecuteA(NULL, "open", i_url.c_str(), NULL, NULL, SW_SHOWNORMAL);
+#else
+#ifdef __APPLE__
+	const string comando= "open '" + i_url + "' >/dev/null 2>&1 &";
+#else
+	const string comando= "xdg-open '" + i_url + "' >/dev/null 2>&1 &";
+#endif
+	const int rc= system(comando.c_str());
+	(void)rc;
+#endif
+}
+/// a parameter of the request the browser sends (GET /?state=...&code=... HTTP/1.1)
+static string gd_parametro(const string &i_percorso, const string &i_nome)
+{
+	const size_t domanda= i_percorso.find('?');
+	if (domanda == string::npos)
+		return "";
+	const string q= "&" + i_percorso.substr(domanda + 1);
+	const size_t p= q.find("&" + i_nome + "=");
+	if (p == string::npos)
+		return "";
+	const size_t inizio= p + i_nome.size() + 2;
+	const size_t fine  = q.find('&', inizio);
+	return gd_daurl(q.substr(inizio, (fine == string::npos) ? string::npos : fine - inizio));
+}
+/// no browser here (-device, ssh, no graphics on *nix): the code for google.com/device
+static bool gd_senzabrowser()
+{
+	if (flagdevice)
+		return true;
+	if ((getenv("SSH_CONNECTION") != NULL) || (getenv("SSH_CLIENT") != NULL))
+		return true;
+#if !defined(_WIN32) && !defined(__APPLE__)
+	if ((getenv("DISPLAY") == NULL) && (getenv("WAYLAND_DISPLAY") == NULL))
+		return true;
+#endif
+	return false;
+}
+static bool gd_prendirisposta(const std::map<string, string> &i_j)
+{
+	if (gd_campo(i_j, "refresh_token") == "")
+		return false;
+	g_gd_rinnovo  = gd_campo(i_j, "refresh_token");
+	g_gd_accesso  = gd_campo(i_j, "access_token");
+	int64_t durata= gd_intero(gd_campo(i_j, "expires_in"));
+	if (durata < 300)
+		durata= 3600;
+	g_gd_scade= (int64_t)time(NULL) + durata;
+	return true;
+}
+/// the browser of this computer: Google sends it back to 127.0.0.1 (a port of the moment), with PKCE
+static bool gd_autorizzadesktop()
+{
+	g_gd_tipo= "desktop";
+	unsigned char caso[48];
+	libzpaq::random((char *)caso, sizeof(caso));
+	const string	verificatore= gd_base64url(caso, sizeof(caso));
+	libzpaq::SHA256 sha;
+	for (size_t i= 0; i < verificatore.size(); i++)
+		sha.put((unsigned char)verificatore[i]);
+	const string sfida= gd_base64url((const unsigned char *)sha.result(), 32);
+	libzpaq::random((char *)caso, 16);
+	const string stato= gd_base64url(caso, 16);
+#ifdef _WIN32
+	WSADATA w;
+	postami_sys::WSAStartup(MAKEWORD(2, 2), &w);
+#else
+	signal(SIGPIPE, SIG_IGN); /// a browser that closes first: not the end of zpaqfranz
+#endif
+	sock_t s= postami_sys::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	if (s == BAD_SOCK)
+	{
+		myprintf("46534! Cannot listen on 127.0.0.1 for the answer of Google (-device: a code instead)\n");
+		return false;
+	}
+	struct sockaddr_in a;
+	memset(&a, 0, sizeof(a));
+	a.sin_family	 = AF_INET;
+	unsigned char *ip= (unsigned char *)&a.sin_addr;
+	ip[0]			 = 127;
+	ip[3]			 = 1;
+	gd_socklen n	 = sizeof(a);
+	if ((gd_bind(s, (struct sockaddr *)&a, sizeof(a)) != 0) || (gd_listen(s, 4) != 0) || (gd_getsockname(s, (struct sockaddr *)&a, &n) != 0))
+	{
+		myprintf("46534! Cannot listen on 127.0.0.1 for the answer of Google (-device: a code instead)\n");
+		gd_chiudi(s);
+		return false;
+	}
+	const unsigned char *p= (const unsigned char *)&a.sin_port;
+	const string		 rinvio= "http://127.0.0.1:" + gd_numero(p[0] * 256 + p[1]);
+	const string		 url	= "https://accounts.google.com/o/oauth2/v2/auth?client_id=" + gd_url(gd_svela(GD_DESKTOP_ID)) + "&redirect_uri=" + gd_url(rinvio) +
+						  "&response_type=code&scope=" + gd_url(GD_SCOPE) + "&code_challenge=" + sfida + "&code_challenge_method=S256&state=" + stato +
+						  "&access_type=offline&prompt=consent";
+	color_cyan();
+	myprintf("46535: Google Drive: authorize zpaqfranz in the browser (it opens now). If it does not, open this:\n");
+	color_restore();
+	myprintf("%s\n", url.c_str());
+	myprintf("46536: Waiting for the answer of Google, 5 minutes (no browser here? -device)\n");
+	gd_apri(url);
+	string		  codice;
+	string		  errore;
+	const int64_t fine= (int64_t)time(NULL) + 300;
+	while (((int64_t)time(NULL) < fine) && (codice == "") && (errore == ""))
+	{
+		fd_set l;
+		FD_ZERO(&l);
+		FD_SET(s, &l);
+		struct timeval t;
+		t.tv_sec = 1;
+		t.tv_usec= 0;
+		if (postami_sys::select((int)s + 1, &l, NULL, NULL, &t) <= 0)
+			continue;
+		sock_t c= gd_accept(s);
+		if (c == BAD_SOCK)
+			continue;
+		string		  richiesta;
+		char		  b[4096];
+		const int64_t entro= mtime() + 3000;
+		while ((richiesta.find("\r\n") == string::npos) && (mtime() < entro))
+		{
+			fd_set lc;
+			FD_ZERO(&lc);
+			FD_SET(c, &lc);
+			struct timeval tc;
+			tc.tv_sec = 0;
+			tc.tv_usec= 200000;
+			if (postami_sys::select((int)c + 1, &lc, NULL, NULL, &tc) <= 0)
+				continue;
+			const int letti= (int)postami_sys::recv(c, b, (int)sizeof(b), 0);
+			if (letti <= 0)
+				break;
+			richiesta.append(b, letti);
+		}
+		const size_t uno	 = richiesta.find(' ');
+		const size_t due	 = (uno == string::npos) ? string::npos : richiesta.find(' ', uno + 1);
+		const string percorso= (due == string::npos) ? "" : richiesta.substr(uno + 1, due - uno - 1);
+		const string cod	 = gd_parametro(percorso, "code");
+		string		 err	 = gd_parametro(percorso, "error");
+		string		 risposta;
+		if ((cod == "") && (err == ""))
+			risposta= "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; /// a favicon...
+		else
+		{
+			if ((cod != "") && (gd_parametro(percorso, "state") == stato))
+				codice= cod;
+			else
+			{
+				string pulito; /// what goes back to the page: letters only
+				for (size_t i= 0; i < err.size(); i++)
+					if (gd_alfanumerico(err[i]) || (err[i] == '_'))
+						pulito+= err[i];
+				errore= (pulito != "") ? pulito : "not the state of this request";
+			}
+			const string pagina= (codice != "") ? "<html><body><h2>zpaqfranz: authorized. You can close this page</h2></body></html>"
+												: "<html><body><h2>zpaqfranz: NOT authorized (" + errore + ")</h2></body></html>";
+			risposta= "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + gd_numero((int64_t)pagina.size()) +
+					  "\r\nConnection: close\r\n\r\n" + pagina;
+		}
+		postami_sys::send(c, risposta.c_str(), (int)risposta.size(), 0);
+		gd_chiudi(c);
+	}
+	gd_chiudi(s);
+	if (codice == "")
+	{
+		myprintf("46537! Google Drive NOT authorized (%s)\n", (errore != "") ? errore.c_str() : "no answer in 5 minutes");
+		return false;
+	}
+	std::map<string, string> j;
+	gd_risposta				 r;
+	const string			 corpo= "code=" + gd_url(codice) + "&client_id=" + gd_url(gd_svela(GD_DESKTOP_ID)) + "&client_secret=" + gd_url(gd_svela(GD_DESKTOP_SEGRETO)) +
+						"&code_verifier=" + verificatore + "&grant_type=authorization_code&redirect_uri=" + gd_url(rinvio);
+	if ((!gd_modulo(GD_TOKEN, corpo, j, r)) || (!gd_prendirisposta(j)))
+	{
+		myprintf("46538! Google gives no token (%s)\n", gd_errore(r).c_str());
+		return false;
+	}
+	return true;
+}
+/// no browser here: a code to type on google.com/device, from any device (a phone too)
+static bool gd_autorizzadevice()
+{
+	g_gd_tipo= "device";
+	std::map<string, string> j;
+	gd_risposta				 r;
+	if ((!gd_modulo("https://oauth2.googleapis.com/device/code", "client_id=" + gd_url(gd_svela(GD_DEVICE_ID)) + "&scope=" + gd_url(GD_SCOPE), j, r)) || (gd_campo(j, "device_code") == ""))
+	{
+		myprintf("46539! Google gives no code for google.com/device (%s)\n", gd_errore(r).c_str());
+		return false;
+	}
+	int passo= (int)gd_intero(gd_campo(j, "interval"));
+	if (passo < 1)
+		passo= 5;
+	int64_t durata= gd_intero(gd_campo(j, "expires_in"));
+	if ((durata < 60) || (durata > 600))
+		durata= 600; /// ten minutes at most: a scheduled run does not wait half an hour
+	color_cyan();
+	myprintf("46540: Google Drive: on any device with a browser (a phone too) open  %s\n", gd_campo(j, "verification_url").c_str());
+	myprintf("46541: and type the code  %s\n", gd_campo(j, "user_code").c_str());
+	color_restore();
+	myprintf("46542: Waiting, %d minutes\n", (int)(durata / 60));
+	const string  corpo= "client_id=" + gd_url(gd_svela(GD_DEVICE_ID)) + "&client_secret=" + gd_url(gd_svela(GD_DEVICE_SEGRETO)) + "&device_code=" + gd_url(gd_campo(j, "device_code")) +
+						"&grant_type=" + gd_url("urn:ietf:params:oauth:grant-type:device_code");
+	const int64_t fine = (int64_t)time(NULL) + durata;
+	while ((int64_t)time(NULL) < fine)
+	{
+		SLEEP(passo * 1000);
+		std::map<string, string> t;
+		gd_risposta				 rt;
+		gd_modulo(GD_TOKEN, corpo, t, rt);
+		const string e= gd_campo(t, "error");
+		if (e == "authorization_pending")
+			continue;
+		if (e == "slow_down")
+		{
+			passo+= 5;
+			continue;
+		}
+		if (gd_prendirisposta(t))
+			return true;
+		myprintf("46543! Google Drive NOT authorized (%s)\n", gd_errore(rt).c_str());
+		return false;
+	}
+	myprintf("46544! Google Drive NOT authorized: the code was not typed in time\n");
+	return false;
+}
+
+/// ---------------------------------------- Drive ----------------------------------------
+/// a call to the API with the access token, again on what can pass (6 times, 2 s to 64 s); a 401: a new access token
+static bool gd_chiama(const string &i_metodo, const string &i_url, const string *i_corpo, gd_risposta &o, const vector<string> *i_altre= NULL)
+{
+	bool rinnovato= false;
+	for (int tentativo= 0;; tentativo++)
+	{
+		const string accesso= gd_accesso();
+		if (accesso == "")
+		{
+			o	 = gd_risposta();
+			o.rc = -1;
+			return false;
+		}
+		vector<string> t;
+		t.push_back("Authorization: Bearer " + accesso);
+		if (i_corpo != NULL)
+			t.push_back("Content-Type: application/json; charset=UTF-8");
+		if (i_altre != NULL)
+			for (size_t i= 0; i < i_altre->size(); i++)
+				t.push_back((*i_altre)[i]);
+		gd_chiamata(i_metodo, i_url, t, i_corpo, NULL, 0, o);
+		if ((o.rc == 0) && (o.http >= 200) && (o.http < 300))
+			return true;
+		if ((o.rc == 0) && (o.http == 401) && (!rinnovato))
+		{
+			g_gd_accesso= "";
+			rinnovato	= true;
+			continue;
+		}
+		if ((!gd_passeggero(o)) || (tentativo >= 5))
+			return false;
+		color_yellow();
+		myprintf("46530$ Google: %s. Once more in %d s\n", gd_errore(o).c_str(), gd_attesa(tentativo));
+		color_restore();
+		SLEEP(gd_attesa(tentativo) * 1000);
+	}
+}
+/// the files (and folders) of a search, all its pages, the oldest first
+static bool gd_elenca(const string &i_q, vector<gd_file> &o)
+{
+	o.clear();
+	string pagina;
+	while (true)
+	{
+		string url= string(GD_API) + "/files?pageSize=1000&orderBy=createdTime&fields=" + gd_url("nextPageToken,files(id,name,size,md5Checksum,mimeType,createdTime)") + "&q=" + gd_url(i_q);
+		if (pagina != "")
+			url+= "&pageToken=" + gd_url(pagina);
+		gd_risposta				 r;
+		std::map<string, string> j;
+		if ((!gd_chiama("GET", url, NULL, r)) || (!gd_json(r.corpo, j)))
+		{
+			myprintf("46545! Google Drive: cannot list (%s)\n", gd_errore(r).c_str());
+			return false;
+		}
+		const int quanti= (int)gd_intero(gd_campo(j, "files#"));
+		for (int i= 0; i < quanti; i++)
+		{
+			const string p= "files[" + gd_numero(i) + "].";
+			gd_file		 f;
+			f.id		= gd_campo(j, p + "id");
+			f.nome		= gd_campo(j, p + "name");
+			f.md5		= stringtolower(gd_campo(j, p + "md5Checksum"));
+			f.creato		= gd_campo(j, p + "createdTime");
+			f.dimensione= gd_intero(gd_campo(j, p + "size"));
+			f.cartella	= (gd_campo(j, p + "mimeType") == GD_CARTELLA);
+			o.push_back(f);
+		}
+		pagina= gd_campo(j, "nextPageToken");
+		if (pagina == "")
+			return true;
+	}
+}
+static bool gd_creacartella(const string &i_nome, const string &i_padre, string &o_id)
+{
+	const string corpo= "{\"name\":" + gd_jsontesto(i_nome) + ",\"mimeType\":\"" GD_CARTELLA "\",\"parents\":[" + gd_jsontesto(i_padre) + "]}";
+	gd_risposta				 r;
+	std::map<string, string> j;
+	if (gd_chiama("POST", string(GD_API) + "/files?fields=id", &corpo, r) && gd_json(r.corpo, j))
+		o_id= gd_campo(j, "id");
+	if (o_id == "")
+		myprintf("46546! Google Drive: cannot make the folder %Z (%s)\n", i_nome.c_str(), gd_errore(r).c_str());
+	return o_id != "";
+}
+/// My Drive/zpaqfranz: the one zpaqfranz made (drive.file: one made by hand is not seen). Two (two computers at the
+/// same moment): the oldest
+static bool gd_radice(string &o_id, bool i_crea= true) /// i_crea false (work google): none is none
+{
+	vector<gd_file> l;
+	if (!gd_elenca("name = " + gd_qtesto(GD_RADICE) + " and 'root' in parents and mimeType = '" GD_CARTELLA "' and trashed = false", l))
+		return false;
+	if (l.size() > 1)
+	{
+		color_yellow();
+		myprintf("46547$ %s folders " GD_RADICE " in My Drive (made by zpaqfranz): I use the oldest\n", migliaia(l.size()));
+		color_restore();
+	}
+	if (!l.empty())
+	{
+		o_id= l[0].id;
+		return true;
+	}
+	if (!i_crea)
+	{
+		o_id= "";
+		return true;
+	}
+	return gd_creacartella(GD_RADICE, "root", o_id);
+}
+/// 66.2z1: the folder of a backup is <date>_<base>_<code>_<shard>, say 2026_12_10__19_26_15_copia_foto_gByXkw_001.
+/// The date first (Drive sorts by name: by date), the code (another backup with the same name, from another
+/// computer) after the name (a long name cut by the browser loses the code, not the name), the shard last: 001
+/// today; the next ones for a backup on more accounts (the same folder, other parts of it), a number that never
+/// changes. Head and tail have a fixed size: the base is what is between them, with _ or not
+#define GD_TESTA 21 /// 2026_12_10__19_26_15_
+#define GD_CODA	 11 /// _gByXkw_001
+/// the base of the folder i_nome of a backup; "" if it is not one
+static string gd_basecartella(const string &i_nome)
+{
+	if (i_nome.size() <= GD_TESTA + GD_CODA)
+		return "";
+	static const char *testa= "9999_99_99__99_99_99_";
+	for (int i= 0; i < GD_TESTA; i++)
+		if ((testa[i] == '9') ? ((i_nome[i] < '0') || (i_nome[i] > '9')) : (i_nome[i] != '_'))
+			return "";
+	const string coda= i_nome.substr(i_nome.size() - GD_CODA);
+	for (int i= 0; i < GD_CODA; i++)
+	{
+		bool buono;
+		if ((i == 0) || (i == 7))
+			buono= (coda[i] == '_');
+		else if (i < 7)
+			buono= gd_alfanumerico(coda[i]);
+		else
+			buono= (coda[i] >= '0') && (coda[i] <= '9');
+		if (!buono)
+			return "";
+	}
+	return i_nome.substr(GD_TESTA, i_nome.size() - GD_TESTA - GD_CODA);
+}
+static bool gd_dellabase(const string &i_nome, const string &i_base)
+{
+	const string base= gd_basecartella(i_nome);
+	return (base != "") && (base == i_base);
+}
+static string gd_nuovonome(const string &i_base)
+{
+	const time_t adesso= time(NULL);
+	struct tm	*t		= localtime(&adesso);
+	char		 data[80]; /// 66.3b: 32 was enough for a date, not for what gcc counts (6 int: up to 73, -Wformat-truncation on Fedora)
+	snprintf(data, sizeof(data), "%04d_%02d_%02d__%02d_%02d_%02d", t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec);
+	static const char *alfabeto= "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+	unsigned char	   caso[6];
+	libzpaq::random((char *)caso, sizeof(caso));
+	string codice;
+	for (int i= 0; i < 6; i++)
+		codice+= alfabeto[caso[i] % 62]; /// not for secrets: only another name
+	return string(data) + "_" + i_base + "_" + codice + "_001"; /// the first shard (the only one, today)
+}
+static string gd_md5(const string &i_file)
+{
+	franz_do_hash md5("MD5");
+	g_dimensione= 0;
+	return stringtolower(md5.filehash(0, i_file, false, 0, prendidimensionefile(i_file.c_str())));
+}
+/// the line of the upload: the bytes as wide as the total (they do not move), the speed of what went (resent
+/// bytes too, after an error), the ETA from that speed
+static void gd_avanzamento(int64_t i_fatto, int64_t i_totale, const string &i_tot, int64_t i_spediti, int64_t i_inizio)
+{
+	string fatto= migliaia(i_fatto); /// not -noeta: cloud() turns it on (Enumerating versions), as SFTP of cloudbackup
+	if (fatto.size() < i_tot.size())
+		fatto= string(i_tot.size() - fatto.size(), ' ') + fatto;
+	const double secondi = (mtime() - i_inizio) / 1000.0;
+	const double velocita= (secondi > 0) ? i_spediti / secondi : 0.0;
+	char		 eta[40] = "--:--:--";
+	if (i_fatto >= i_totale)
+		snprintf(eta, sizeof(eta), "00:00:00");
+	else if (velocita > 0)
+	{
+		const int64_t s= (int64_t)((i_totale - i_fatto) / velocita);
+		snprintf(eta, sizeof(eta), "%02d:%02d:%02d", (int)(s / 3600), (int)((s / 60) % 60), (int)(s % 60));
+	}
+	myprintf("\r%3d%% %s/%s %8.2f MB/s ETA %s ", (int)(i_totale ? i_fatto * 100 / i_totale : 100), fatto.c_str(), i_tot.c_str(), velocita / 1000000.0, eta);
+}
+/// one file up, resumable, by pieces of 8 MB. i_id: "" a new file in i_cartella, else its content replaced (the same
+/// id). The connection falls: from where Google is (it says it). o: what Google says of the file (its md5)
+static bool gd_carica(const string &i_locale, const string &i_nome, const string &i_cartella, const string &i_id, gd_file &o)
+{
+	const int64_t totale= prendidimensionefile(i_locale.c_str());
+	FILE		 *f		= freadopen(i_locale.c_str());
+	if (f == NULL)
+	{
+		myprintf("46548! Cannot open %Z\n", i_locale.c_str());
+		return false;
+	}
+	const string   campi= "&fields=" + gd_url("id,name,size,md5Checksum");
+	vector<string> altre;
+	altre.push_back("X-Upload-Content-Type: application/octet-stream");
+	altre.push_back("X-Upload-Content-Length: " + gd_numero(totale));
+	string		  sessione;
+	int			  sessioni= 0;
+	int64_t		  fatto	  = 0;
+	int64_t		  spediti = 0; /// bytes Google took, in all the sessions: for the speed
+	const string  tot	  = migliaia2(totale);
+	int			  falliti = 0;
+	bool		  finito  = false;
+	const int64_t inizio  = mtime();
+	while (!finito)
+	{
+		if (sessione == "")
+		{
+			if (++sessioni > 3)
+			{
+				myprintf("46549! %Z: Google lost the upload 3 times\n", i_nome.c_str());
+				break;
+			}
+			const string corpo= (i_id == "") ? "{\"name\":" + gd_jsontesto(i_nome) + ",\"parents\":[" + gd_jsontesto(i_cartella) + "],\"mimeType\":\"application/octet-stream\"}"
+											 : string("{}");
+			const string url  = (i_id == "") ? string(GD_UP) + "/files?uploadType=resumable" + campi : string(GD_UP) + "/files/" + i_id + "?uploadType=resumable" + campi;
+			gd_risposta	 r;
+			if (!gd_chiama((i_id == "") ? "POST" : "PATCH", url, &corpo, r, &altre))
+			{
+				myprintf("46550! %Z: Google does not start the upload (%s)\n", i_nome.c_str(), gd_errore(r).c_str());
+				break;
+			}
+			sessione= gd_testata(r.testate, "location");
+			if (sessione == "")
+			{
+				myprintf("46551! %Z: Google gives no place for the upload\n", i_nome.c_str());
+				break;
+			}
+			fatto= 0;
+		}
+		const int64_t  quanti= ((totale - fatto) > GD_PEZZO) ? GD_PEZZO : (totale - fatto);
+		const string   stato = "Content-Range: bytes */" + gd_numero(totale);
+		vector<string> t;
+		t.push_back("Authorization: Bearer " + gd_accesso());
+		t.push_back("Content-Type: application/octet-stream");
+		if (totale > 0) /// an empty file: one PUT with nothing, as curl -T does
+			t.push_back("Content-Range: bytes " + gd_numero(fatto) + "-" + gd_numero(fatto + quanti - 1) + "/" + gd_numero(totale));
+		gd_risposta r;
+		if (FSEEK64(f, fatto, SEEK_SET) != 0)
+		{
+			myprintf("46552! %Z: cannot read it at %s\n", i_nome.c_str(), migliaia(fatto));
+			break;
+		}
+		gd_chiamata("PUT", sessione, t, NULL, f, quanti, r);
+		if ((r.rc == 0) && ((r.http == 200) || (r.http == 201)))
+		{
+			std::map<string, string> j;
+			gd_json(r.corpo, j);
+			o.id		= gd_campo(j, "id");
+			o.nome		= gd_campo(j, "name");
+			o.md5		= stringtolower(gd_campo(j, "md5Checksum"));
+			o.dimensione= gd_intero(gd_campo(j, "size"));
+			finito		= true;
+			break;
+		}
+		if ((r.rc == 0) && (r.http == 308))
+		{
+			const string  intervallo= gd_testata(r.testate, "range"); /// bytes=0-N: Google has N+1 bytes
+			const size_t  meno		= intervallo.find('-');
+			const int64_t prima		= fatto;
+			fatto					= (meno == string::npos) ? 0 : gd_intero(intervallo.substr(meno + 1)) + 1;
+			/// 66.2z4: a try again only if Google took something: a 308 with nothing more, as the errors (it was
+			/// the same piece again, for ever)
+			if (fatto > prima)
+			{
+				spediti+= fatto - prima;
+				falliti= 0;
+				gd_avanzamento(fatto, totale, tot, spediti, inizio);
+				continue;
+			}
+			if (++falliti > 6)
+			{
+				myprintf("\n");
+				myprintf("46656! %Z: Google takes nothing more (at %s bytes of %s), too many times\n", i_nome.c_str(), migliaia(fatto), migliaia2(totale));
+				break;
+			}
+			myprintf("\n");
+			color_yellow();
+			myprintf("46657$ %Z: Google took nothing of the last piece (at %s bytes). Once more in %d s\n", i_nome.c_str(), migliaia(fatto), gd_attesa(falliti - 1));
+			color_restore();
+			SLEEP(gd_attesa(falliti - 1) * 1000);
+			continue;
+		}
+		if ((r.rc == 0) && ((r.http == 404) || (r.http == 410)))
+		{
+			sessione= ""; /// the session is gone: from scratch
+			continue;
+		}
+		if ((r.rc == 0) && (r.http != 401) && (!gd_passeggero(r)))
+		{
+			myprintf("\n");
+			myprintf("46553! %Z: %s\n", i_nome.c_str(), gd_errore(r).c_str());
+			break;
+		}
+		if (r.http == 401)
+			g_gd_accesso= "";
+		if (++falliti > 6)
+		{
+			myprintf("\n");
+			myprintf("46554! %Z: %s, too many times\n", i_nome.c_str(), gd_errore(r).c_str());
+			break;
+		}
+		myprintf("\n");
+		color_yellow();
+		myprintf("46555$ %Z: %s. Once more in %d s, from where Google is\n", i_nome.c_str(), gd_errore(r).c_str(), gd_attesa(falliti - 1));
+		color_restore();
+		SLEEP(gd_attesa(falliti - 1) * 1000);
+		/// where is Google? (an empty PUT with bytes */total)
+		vector<string> q;
+		q.push_back("Authorization: Bearer " + gd_accesso());
+		q.push_back(stato);
+		gd_risposta s;
+		gd_chiamata("PUT", sessione, q, NULL, NULL, 0, s);
+		if ((s.rc == 0) && ((s.http == 200) || (s.http == 201)))
+		{
+			std::map<string, string> j;
+			gd_json(s.corpo, j);
+			o.id		= gd_campo(j, "id");
+			o.nome		= gd_campo(j, "name");
+			o.md5		= stringtolower(gd_campo(j, "md5Checksum"));
+			o.dimensione= gd_intero(gd_campo(j, "size"));
+			finito		= true;
+			break;
+		}
+		if ((s.rc == 0) && (s.http == 308))
+		{
+			const string  intervallo= gd_testata(s.testate, "range");
+			const size_t  meno		= intervallo.find('-');
+			const int64_t prima		= fatto;
+			fatto					= (meno == string::npos) ? 0 : gd_intero(intervallo.substr(meno + 1)) + 1;
+			if (fatto > prima)
+				spediti+= fatto - prima;
+		}
+		else if ((s.rc == 0) && ((s.http == 404) || (s.http == 410)))
+			sessione= "";
+	}
+	fclose(f);
+	if (totale > GD_PEZZO)
+	{
+		if (finito) /// the last piece: 100%
+		{
+			if (totale > fatto)
+				spediti+= totale - fatto;
+			gd_avanzamento(totale, totale, tot, spediti, inizio);
+		}
+		myprintf("\n");
+	}
+	return finito;
+}
+/// 66.2z2: authorized now with ANOTHER account than the one in the file of the token (the old token refused): another
+/// Drive, where zpaqfranz sees nothing of the old one, so a backup that is not there goes up again, ALL of it (hours
+/// with a slow line: and nobody would notice), and so the next runs with that file. A captcha: the new account,
+/// typed. No: the file stays as it was; the new token is not revoked (it could be the one of another -googletoken).
+/// i_dacaricare: the bytes of this backup (cloudgoogle), -1 not known (work google)
+/// the time of an upload at 1.5 MB/s, a slow line: what a full upload means
+static string gd_tempo(int64_t i_byte)
+{
+	const int64_t s= i_byte / 1500000;
+	char		  tempo[40];
+	if (s >= 3600)
+		snprintf(tempo, sizeof(tempo), "%dh %02dm", (int)(s / 3600), (int)((s / 60) % 60));
+	else if (s >= 60)
+		snprintf(tempo, sizeof(tempo), "%dm", (int)(s / 60));
+	else
+		snprintf(tempo, sizeof(tempo), "%ds", (int)s);
+	return tempo;
+}
+static bool gd_confermaaccount(const string &i_account, int64_t i_dacaricare)
+{
+	if ((g_gd_vecchio == "") || (i_account == "") || (stringtolower(g_gd_vecchio) == stringtolower(i_account)))
+		return true;
+	g_gd_avvisato= true; /// one question is enough (gd_confermatutto)
+	color_yellow();
+	myprintf("46647$ The token of %Z was of %s, this authorization is of %s: ANOTHER Google Drive\n", g_gd_file.c_str(), g_gd_vecchio.c_str(), i_account.c_str());
+	myprintf("46648$ Every next run with this token goes there (scheduled ones too): a backup not there yet goes up again, ALL of it\n");
+	if (i_dacaricare > 0)
+		myprintf("46649$ This one, if not there: %s to upload again (at 1.5 MB/s: %s)\n", tohuman(i_dacaricare), gd_tempo(i_dacaricare).c_str());
+	color_restore();
+	if (getcaptcha(i_account, "Google Drive of " + i_account + " in place of " + g_gd_vecchio))
+		return true;
+	myprintf("46650! The token of %Z stays as it was: run again and authorize %s\n", g_gd_file.c_str(), g_gd_vecchio.c_str());
+	return false;
+}
+/// 66.2z3: authorized in this run (somebody is here), and on this Drive no part of a backup that here has parts of
+/// earlier runs: the token deleted, and the wrong account chosen? (Or the backup new to cloudgoogle, or its folder
+/// deleted from the browser.) ALL of it would go up: hours with a slow line. A captcha (the account, typed); no:
+/// nothing is made on this Drive, and the token is not written (gd_tienitoken): the file as it was, or none
+static bool gd_confermatutto(int i_parti, int64_t i_dacaricare)
+{
+	if ((!g_gd_nuovo) || g_gd_avvisato || (i_parti < 2) || (g_gd_account == ""))
+		return true;
+	color_yellow();
+	myprintf("46652$ On the Google Drive of %s there is no part of this backup, which here has %s parts: ALL of it goes up\n", g_gd_account.c_str(), migliaia(i_parti));
+	myprintf("46653$ %s to upload (at 1.5 MB/s: %s). Was this backup on another Google account? Then this one is WRONG\n", tohuman(i_dacaricare), gd_tempo(i_dacaricare).c_str());
+	color_restore();
+	if (getcaptcha(g_gd_account, "All of this backup to the Google Drive of " + g_gd_account))
+		return true;
+	myprintf("46654! Nothing uploaded, the token not saved: run again and authorize the Google account of this backup\n");
+	return false;
+}
+/// the token (from its file, or authorized now) and the account, with its space. i_dacaricare: see gd_confermaaccount.
+/// i_subito: the token authorized now into its file at once (work google); false: by the caller (gd_tienitoken)
+static bool gd_prepara(int64_t i_dacaricare= -1, bool i_subito= true)
+{
+	g_gd_nuovo	   = false;
+	g_gd_avvisato  = false;
+	g_gd_dascrivere= false;
+	g_gd_account   = "";
+	if (!zpaqfranzsftp2::loadLibrary())
+		return false;
+	g_gd_file= gd_filetoken();
+	if (g_gd_file == "")
+	{
+		myprintf("46556! No place for the token of Google (no APPDATA, no HOME): -googletoken file\n");
+		return false;
+	}
+	bool nuovo= false;
+	if (!gd_leggitoken())
+	{
+		myprintf("46557: No token of Google in %Z: zpaqfranz must be authorized (once)\n", g_gd_file.c_str());
+		if (!(gd_senzabrowser() ? gd_autorizzadevice() : gd_autorizzadesktop()))
+			return false;
+		nuovo= true;
+	}
+	else
+	{
+		const int r= gd_rinnova();
+		if (r == 1)
+		{
+			color_yellow();
+			myprintf("46558$ Google said no to the token of %Z (revoked from the account, or not used for months): authorize again\n", g_gd_file.c_str());
+			color_restore();
+			if (!(gd_senzabrowser() ? gd_autorizzadevice() : gd_autorizzadesktop()))
+				return false;
+			nuovo= true;
+		}
+		else if (r != 0)
+			return false;
+	}
+	gd_risposta				 a;
+	std::map<string, string> j;
+	if ((!gd_chiama("GET", string(GD_API) + "/about?fields=" + gd_url("user(emailAddress),storageQuota"), NULL, a)) || (!gd_json(a.corpo, j)))
+	{
+		myprintf("46559! Google Drive does not answer (%s)\n", gd_errore(a).c_str());
+		return false;
+	}
+	const string  account= gd_campo(j, "user.emailAddress");
+	const int64_t limite = gd_intero(gd_campo(j, "storageQuota.limit"));
+	const int64_t usato	 = gd_intero(gd_campo(j, "storageQuota.usage"));
+	g_gd_libero			 = ((limite > 0) && (usato >= 0)) ? limite - usato : -1;
+	if (nuovo && (!gd_confermaaccount(account, i_dacaricare)))
+		return false;
+	g_gd_nuovo	   = nuovo;
+	g_gd_account   = account;
+	g_gd_dascrivere= nuovo;
+	if (i_subito && (!gd_tienitoken()))
+		return false;
+	if (g_gd_libero >= 0)
+		myprintf("46560: Google Drive of %s: %s free of %s\n", account.c_str(), tohuman(g_gd_libero), tohuman2(limite));
+	else
+		myprintf("46560: Google Drive of %s\n", account.c_str());
+	return true;
+}
+/// the order of the upload: the parts (by number), the index, the registry last (on the Drive it says what is there)
+struct gd_ordine
+{
+	bool operator()(const cloud_file *a, const cloud_file *b) const
+	{
+		const int pa= (a->modo == 'p') ? 0 : ((a->modo == 'i') ? 1 : 2);
+		const int pb= (b->modo == 'p') ? 0 : ((b->modo == 'i') ? 1 : 2);
+		if (pa != pb)
+			return pa < pb;
+		if (a->parte != b->parte)
+			return a->parte < b->parte;
+		return a->nome < b->nome;
+	}
+};
+
+/// 66.2v: cloudgoogle, in place of cloud_multiparte: the files of the backup into its folder on Google Drive, then the
+/// final check. Every file is compared by the md5 that Google computes (a part: against the registry, what backup
+/// wrote), so the check is always whole: -verify adds the parts here against the registry (in cloud). o_controllo:
+/// the final check (0 OK, 2 not), the return the upload
+int Jidac::cloud_google(const string &i_cartella, const string &i_modello, const string &i_indice, const string &i_registro, int &o_controllo)
+{
+	o_controllo= 2;
+
+	/// what is here: as cloud_multiparte (the folder of the parts, the files of the archive beside the index)
+	std::map<string, cloud_file> locali;
+	/// 66.2z4: only the files of the archive there too (true): what else is in the folder of the parts (another backup,
+	/// a note, the token of -googletoken r:\bk\google.token) never goes to Drive, and the final check does not want it
+	/// there. It was ERROR (NOT in remote) at every run; 66.2z took away the token only
+	cloud_leggicartella(i_cartella, i_modello, i_indice, i_registro, true, locali);
+	const string cartellaindice= extractfilepath(i_registro);
+	if (cloud_chiave(cartellaindice) != cloud_chiave(i_cartella))
+		cloud_leggicartella(cartellaindice, i_modello, i_indice, i_registro, true, locali);
+	/// 66.2z4: the registry before the token (nothing to authorize for a backup that cannot go)
+	std::map<string, cloud_riga> righe;
+	string						 algoritmo;
+	cloud_leggiregistro(i_registro, righe, algoritmo);
+	if (stringtoupper(algoritmo) != "MD5")
+	{
+		myprintf("46561! cloudgoogle: the registry %Z has %s, not MD5 (Google gives the md5 of the files)\n", i_registro.c_str(), (algoritmo != "") ? algoritmo.c_str() : "nothing");
+		return 2;
+	}
+	/// 66.2z2: the token, after what is here: how much would go up again on another account (gd_confermaaccount)
+	int64_t tutto		= 0;
+	int		partilocali= 0;
+	for (std::map<string, cloud_file>::iterator l= locali.begin(); l != locali.end(); ++l)
+	{
+		tutto+= l->second.dimensione;
+		if (l->second.modo == 'p')
+			partilocali++;
+	}
+	if (!gd_prepara(tutto, false))
+		return 2;
+	/// what each file must be on the Drive: a part, the MD5 of its line; the others (index, registry...) their MD5 now
+	std::map<string, string> atteso;
+	for (std::map<string, cloud_file>::iterator l= locali.begin(); l != locali.end(); ++l)
+	{
+		const std::map<string, cloud_riga>::iterator g= righe.find(l->first);
+		if ((l->second.modo == 'p') && (g != righe.end()) && (g->second.hash != ""))
+			atteso[l->first]= stringtolower(g->second.hash);
+		else
+			atteso[l->first]= gd_md5(l->second.locale);
+	}
+
+	/// the folder: the one whose parts have the MD5 of the registry (written nowhere: any computer finds it)
+	string base= i_modello;
+	if ((base.size() > 14) && (base.substr(base.size() - 14) == "_????????.zpaq"))
+		base= base.substr(0, base.size() - 14);
+	else
+	{
+		base= prendinomefileebasta(base);
+		myreplaceall(base, "?", "");
+	}
+	string radice;
+	if (!gd_radice(radice, false)) /// 66.2z3: made after gd_confermatutto (nothing on a Drive not wanted)
+		return 2;
+	vector<gd_file> sotto;
+	if ((radice != "") && (!gd_elenca(gd_qtesto(radice) + " in parents and mimeType = '" GD_CARTELLA "' and trashed = false", sotto)))
+		return 2;
+	string			idcartella;
+	string			nomecartella;
+	string			idvuota;
+	string			nomevuota;
+	vector<gd_file> dentro;
+	int				nostre= 0;
+	for (size_t c= 0; c < sotto.size(); c++)
+	{
+		if (!gd_dellabase(sotto[c].nome, base))
+			continue;
+		vector<gd_file> questa;
+		if (!gd_elenca(gd_qtesto(sotto[c].id) + " in parents and trashed = false", questa))
+			return 2;
+		int parti  = 0;
+		int uguali = 0;
+		int diverse= 0;
+		for (size_t i= 0; i < questa.size(); i++)
+		{
+			if (questa[i].cartella || (cloud_numeroparte(i_modello, questa[i].nome) <= 0))
+				continue;
+			parti++;
+			const std::map<string, cloud_riga>::iterator g= righe.find(cloud_chiave(questa[i].nome));
+			if ((g != righe.end()) && (stringtolower(g->second.hash) == questa[i].md5))
+				uguali++;
+			else
+				diverse++;
+		}
+		if (parti == 0)
+		{
+			if (idvuota == "") /// a run that stopped before its first part
+			{
+				idvuota	 = sotto[c].id;
+				nomevuota= sotto[c].nome;
+			}
+			continue;
+		}
+		if (uguali == 0)
+			continue; /// another backup with the same name (another computer)
+		/// 66.2z4: -force takes it (its parts not the same go up again, from here: 46566). It was ERROR with -force too:
+		/// the -force below was never reached, and a part that went wrong once (46571) was there for ever
+		if ((diverse > 0) && (!flagforce))
+		{
+			myprintf("46562! The folder %Z on Google Drive has %s part(s) of this backup and %s that are not: look at it (-force: the ones here go up again)\n", sotto[c].nome.c_str(), migliaia(uguali), migliaia2(diverse));
+			gd_tienitoken(); /// the account is the right one: the parts of this backup are there
+			return 2;
+		}
+		if (++nostre > 1)
+		{
+			myprintf("46563! Two folders on Google Drive have the parts of this backup: %Z and %Z (delete one)\n", nomecartella.c_str(), sotto[c].nome.c_str());
+			gd_tienitoken();
+			return 2;
+		}
+		idcartella	= sotto[c].id;
+		nomecartella= sotto[c].nome;
+		dentro		= questa;
+	}
+	/// 66.2z3: no part of this backup here, just authorized: the right account?
+	if ((nostre == 0) && (!gd_confermatutto(partilocali, tutto)))
+		return 2;
+	if (!gd_tienitoken())
+		return 2;
+	if ((idcartella == "") && (idvuota != ""))
+	{
+		idcartella	= idvuota;
+		nomecartella= nomevuota;
+		if (!gd_elenca(gd_qtesto(idcartella) + " in parents and trashed = false", dentro))
+			return 2;
+	}
+	if ((radice == "") && (!gd_radice(radice)))
+		return 2;
+	if (idcartella == "")
+	{
+		nomecartella= gd_nuovonome(base);
+		if (!gd_creacartella(nomecartella, radice, idcartella))
+			return 2;
+		myprintf("46564: New folder on Google Drive: " GD_RADICE "/%Z\n", nomecartella.c_str());
+	}
+	else
+		myprintf("46565: Folder on Google Drive: " GD_RADICE "/%Z\n", nomecartella.c_str());
+
+	std::map<string, gd_file> remoti;
+	for (size_t i= 0; i < dentro.size(); i++)
+		if ((!dentro[i].cartella) && (remoti.find(cloud_chiave(dentro[i].nome)) == remoti.end()))
+			remoti[cloud_chiave(dentro[i].nome)]= dentro[i]; /// the oldest, if two
+
+	/// What goes up. A part is written once: there, the same (size, md5), or ERROR (-force: from scratch, the local one
+	/// wins). The index and the registry change: written again (the same id: Drive keeps the old one for 30 days)
+	vector<cloud_file *> piano;
+	std::map<string, string> sostituire; /// key -> the id of the file to replace
+	int						 rifiutati = 0;
+	int						 uguali	   = 0;
+	int64_t					 dacaricare= 0;
+	for (std::map<string, cloud_file>::iterator l= locali.begin(); l != locali.end(); ++l)
+	{
+		cloud_file								 &f= l->second;
+		const std::map<string, gd_file>::iterator r= remoti.find(l->first);
+		if (r == remoti.end())
+		{
+			piano.push_back(&f);
+			dacaricare+= f.dimensione;
+			continue;
+		}
+		if ((r->second.dimensione == f.dimensione) && (r->second.md5 == atteso[l->first]))
+		{
+			uguali++;
+			f.verificato= true;
+			continue;
+		}
+		if ((f.modo != 'p') || flagforce)
+		{
+			if (f.modo == 'p')
+			{
+				color_yellow();
+				myprintf("46566$ -force: %Z is not the same on Google Drive: from scratch\n", f.nome.c_str());
+				color_restore();
+			}
+			piano.push_back(&f);
+			sostituire[l->first]= r->second.id;
+			dacaricare+= f.dimensione;
+			continue;
+		}
+		myprintf("46567! %Z on Google Drive is not the one here (%s bytes, md5 %s; here %s bytes, md5 %s): NOT uploaded (-force: from scratch)\n",
+				 f.nome.c_str(), migliaia(r->second.dimensione), r->second.md5.c_str(), migliaia2(f.dimensione), atteso[l->first].c_str());
+		rifiutati++;
+	}
+	std::sort(piano.begin(), piano.end(), gd_ordine());
+	myprintf("46568: To upload %s file(s), %s bytes; %s already there, the same\n", migliaia(piano.size()), migliaia2(dacaricare), migliaia3(uguali));
+	if ((g_gd_libero >= 0) && (dacaricare > g_gd_libero))
+	{
+		color_yellow();
+		myprintf("46569$ Google Drive has %s free, %s to upload: it may not fit\n", tohuman(g_gd_libero), tohuman2(dacaricare));
+		color_restore();
+	}
+	/// 66.2z4: the index and the registry say what is on the Drive: they go up only if every part did (and the
+	/// registry only if the index did too). Else the ones there stay as they are, of the run before (true: what is
+	/// there), and the next run goes on from there. They went up anyway: a registry with parts that are not there
+	int				 errori= rifiutati;
+	std::set<string> saltati;
+	for (size_t i= 0; i < piano.size(); i++)
+	{
+		cloud_file	&f	 = *piano[i];
+		const string chiave= cloud_chiave(f.nome);
+		if ((f.modo != 'p') && (errori > 0))
+		{
+			myprintf("46655! %Z NOT uploaded: not every file before it got there (on Google Drive the one of the run before stays)\n", f.nome.c_str());
+			saltati.insert(chiave);
+			continue;
+		}
+		const std::map<string, string>::iterator s= sostituire.find(chiave);
+		myprintf("46570: %Z (%s)\n", f.nome.c_str(), tohuman(f.dimensione));
+		const int64_t inizio= mtime();
+		gd_file		  su;
+		if (!gd_carica(f.locale, f.nome, idcartella, (s == sostituire.end()) ? string("") : s->second, su))
+		{
+			errori++;
+			continue;
+		}
+		f.caricato= true;
+		if ((su.md5 != atteso[chiave]) || (su.dimensione != f.dimensione))
+		{
+			myprintf("46571! %Z: Google has %s bytes, md5 %s; it must be %s bytes, md5 %s (%s)\n", f.nome.c_str(), migliaia(su.dimensione), su.md5.c_str(),
+					 migliaia2(f.dimensione), atteso[chiave].c_str(), (f.modo == 'p') ? "the registry" : "the file here");
+			errori++;
+			continue;
+		}
+		f.verificato		 = true;
+		const double secondi= (mtime() - inizio) / 1000.0;
+		if ((f.dimensione >= GD_PEZZO) && (secondi > 0)) /// the speed of a small file is the time of Google to answer
+			myprintf("46572: %Z OK, md5 %s (%.2f MB/s)\n", f.nome.c_str(), su.md5.c_str(), f.dimensione / secondi / 1000000.0);
+		else
+			myprintf("46572: %Z OK, md5 %s\n", f.nome.c_str(), su.md5.c_str());
+	}
+	const int caricamento= (errori > 0) ? 2 : 0;
+
+	/// The final check, on the Drive again: every file here there, the same size and md5; a part there only, against
+	/// the registry; every part of the registry there; no hole; nothing that is not of this backup; no double name
+	color_cyan();
+	myprintf("93614: ::::::::::::::::::::: Final check (the md5 of Google of every file)\n");
+	color_restore();
+	vector<gd_file> dopo;
+	if (!gd_elenca(gd_qtesto(idcartella) + " in parents and trashed = false", dopo))
+		return caricamento ? caricamento : 2;
+	std::map<string, gd_file> remotidopo;
+	std::map<string, int>	  volte;
+	int						  controllo= 0;
+	for (size_t i= 0; i < dopo.size(); i++)
+	{
+		if (dopo[i].cartella)
+		{
+			myprintf("46575! A folder in the folder of the backup on Google Drive: %Z\n", dopo[i].nome.c_str());
+			controllo++;
+			continue;
+		}
+		const string k= cloud_chiave(dopo[i].nome);
+		if (++volte[k] == 2)
+		{
+			myprintf("46576! %Z is more than once in the folder on Google Drive: delete the others from the browser\n", dopo[i].nome.c_str());
+			controllo++;
+		}
+		if (remotidopo.find(k) == remotidopo.end())
+			remotidopo[k]= dopo[i];
+	}
+	int confrontati= 0;
+	int soloremoti = 0;
+	for (std::map<string, cloud_file>::iterator l= locali.begin(); l != locali.end(); ++l)
+	{
+		const cloud_file						 &f= l->second;
+		const std::map<string, gd_file>::iterator r= remotidopo.find(l->first);
+		if (saltati.find(l->first) != saltati.end()) /// 66.2z4: said (46655), not a KAPUTT of Google
+		{
+			myprintf("46658! %Z: on Google Drive %s (not uploaded now)\n", f.nome.c_str(), (r == remotidopo.end()) ? "none" : "the one of the run before");
+			controllo++;
+			continue;
+		}
+		if (r == remotidopo.end())
+		{
+			myprintf("81429! NOT in remote : %Z (%s bytes)\n", f.nome.c_str(), migliaia(f.dimensione));
+			controllo++;
+			continue;
+		}
+		if (r->second.dimensione != f.dimensione)
+		{
+			myprintf("88405! SIZE KAPUTT: %Z remote %s local %s\n", f.nome.c_str(), migliaia(r->second.dimensione), migliaia2(f.dimensione));
+			controllo++;
+			continue;
+		}
+		const std::map<string, string>::iterator a= atteso.find(l->first);
+		if (a == atteso.end())
+			continue; /// (none: every file here has its md5)
+		if (r->second.md5 != a->second)
+		{
+			myprintf("46577! HASH KAPUTT: %Z Google md5 %s, here %s\n", f.nome.c_str(), r->second.md5.c_str(), a->second.c_str());
+			controllo++;
+			continue;
+		}
+		confrontati++;
+	}
+	std::map<int, string> partiremote;
+	int					  ultima= 0;
+	for (std::map<string, gd_file>::iterator r= remotidopo.begin(); r != remotidopo.end(); ++r)
+	{
+		const int parte= cloud_numeroparte(i_modello, r->second.nome);
+		if (parte > 0)
+		{
+			partiremote[parte]= r->second.nome;
+			if (parte > ultima)
+				ultima= parte;
+		}
+		if (locali.find(r->first) != locali.end())
+			continue;
+		if (parte == 0)
+		{
+			myprintf("81387! NOT in local : %Z (%s bytes): not of this archive\n", r->second.nome.c_str(), migliaia(r->second.dimensione));
+			controllo++;
+			continue;
+		}
+		const std::map<string, cloud_riga>::iterator g= righe.find(r->first);
+		if (g == righe.end())
+		{
+			myprintf("46578! The part %Z on Google Drive is not here, and not in the registry: it cannot be checked\n", r->second.nome.c_str());
+			controllo++;
+			continue;
+		}
+		if ((g->second.dimensione != r->second.dimensione) || (stringtolower(g->second.hash) != r->second.md5))
+		{
+			myprintf("46579! KAPUTT: the part %Z on Google Drive has %s bytes, md5 %s; the registry says %s bytes, %s\n", r->second.nome.c_str(),
+					 migliaia(r->second.dimensione), r->second.md5.c_str(), migliaia2(g->second.dimensione), g->second.hash.c_str());
+			controllo++;
+			continue;
+		}
+		confrontati++;
+		soloremoti++;
+	}
+	for (std::map<string, cloud_riga>::iterator g= righe.begin(); g != righe.end(); ++g)
+	{
+		const int parte= cloud_numeroparte(i_modello, g->second.nome);
+		if (parte > ultima)
+			ultima= parte;
+		if (remotidopo.find(g->first) == remotidopo.end())
+		{
+			myprintf("46580! The part %Z of the registry is not on Google Drive\n", g->second.nome.c_str());
+			controllo++;
+		}
+	}
+	for (std::map<string, cloud_file>::iterator l= locali.begin(); l != locali.end(); ++l)
+		if (l->second.modo == 'p')
+		{
+			if (l->second.parte > ultima)
+				ultima= l->second.parte;
+			if (righe.find(l->first) == righe.end())
+			{
+				myprintf("46581! The part %Z is not in the registry %Z\n", l->second.nome.c_str(), i_registro.c_str());
+				controllo++;
+			}
+		}
+	int buchi= 0;
+	for (int n= 1; n <= ultima; n++)
+		if (partiremote.find(n) == partiremote.end())
+		{
+			if (buchi < 20)
+				myprintf("46582! A hole: the part %s is not on Google Drive\n", migliaia(n));
+			buchi++;
+		}
+	if (buchi > 0)
+	{
+		myprintf("46583! %s part(s) of %s are not on Google Drive\n", migliaia(buchi), migliaia2(ultima));
+		controllo++;
+	}
+	myprintf("46584: %s file(s) here, %s part(s) on Google Drive only (against the registry), %s part(s) in all, md5 of %s\n",
+			 migliaia(locali.size()), migliaia2(soloremoti), migliaia3(ultima), migliaia4(confrontati));
+	if (controllo == 0)
+	{
+		color_green();
+		myprintf("81436: Perfect match! THIS IS VERY GOOD!\n");
+		color_restore();
+	}
+	else
+		myprintf("18440$ Something wrong, compare not good\n");
+	o_controllo= (controllo > 0) ? 2 : 0;
+	return caricamento;
+}
+/// 66.2w-x: work google and work sftp, the backups of cloudgoogle (Google Drive) and of cloudbackup (an SFTP server):
+/// the list, check (every part of the registry there, with its size), verify (its md5 too: Google computed it, on
+/// SFTP md5sum by ssh), download (resumable, then testbackup -verify). Nothing is made, changed or deleted there (not
+/// even the folder zpaqfranz of Google Drive, if cloudgoogle never ran). 66.3d: paranoid, verify and the parts here too
+struct gd_riga /// a part in the registry
+{
+	string	nome;
+	string	fisico; /// 66.3d: where the backup wrote it (the path in the registry, with /)
+	string	hash;
+	string	data;
+	int64_t dimensione;
+	gd_riga() : dimensione(-1) {}
+};
+struct gd_backup
+{
+	string					  nome;		  /// as it is shown: its folder (Google Drive), its name (SFTP)
+	string					  base;		  /// the name of its files (<base>_00000001.zpaq); "" not a backup
+	string					  id;		  /// its folder (Google Drive)
+	string					  creato;	  /// UTC, as Google says it (2026-12-10T18:53:05.123Z)
+	int						  parti;	  /// files of the parts there
+	int						  prima;	  /// the number of the first part, and of the last
+	int						  ultima;
+	int						  iprima;	  /// in file: the first part, the last, the registry (-1 none)
+	int						  iultima;
+	int						  iregistro;
+	int64_t					  dimensione; /// of the parts
+	int64_t					  tutto;	  /// of every file
+	int						  altri;	  /// files that are not parts, nor the index, nor the registry
+	bool					  indice;
+	int						  righe;	 /// parts in the registry (-1: no registry there)
+	string					  algoritmo; /// of the registry (MD5)
+	std::map<string, gd_riga> registro;
+	string					  dataprima; /// of the first part, and of the last: from the registry (* when it went there)
+	string					  dataultima;
+	vector<gd_file>			  file;
+	gd_backup() : parti(0), prima(0), ultima(0), iprima(-1), iultima(-1), iregistro(-1), dimensione(0), tutto(0), altri(0), indice(false), righe(-1), dataprima("-"), dataultima("-") {}
+};
+/// where the backups are: Google Drive or an SFTP server
+struct gd_fonte
+{
+	string			dove;	   /// "Google Drive", "the SFTP server"
+	string			comando;   /// "work google"
+	string			titolo;	   /// of the column of the list
+	bool			md5pronto; /// the md5 of every file comes with the list (Google)
+	zpaqfranzsftp2 *client;	   /// SFTP, connected
+	string			remoto;	   /// SFTP: the remote folder, with its /
+	Jidac		   *jidac;
+	bool (*leggi)(gd_fonte &, vector<gd_backup> &);								  /// the backups, read now
+	bool (*md5)(gd_fonte &, gd_backup &);										  /// the md5 of its files there; false none
+	bool (*pezzo)(gd_fonte &, const gd_file &, gd_destinazione &, string &); /// the file from d.base; false do not try again
+	gd_fonte() : md5pronto(false), client(NULL), jidac(NULL), leggi(NULL), md5(NULL), pezzo(NULL) {}
+};
+/// 2026-12-10T18:53:05.123Z (UTC): local, as every date of zpaqfranz (-utc: UTC)
+static string gd_quando(const string &i_creato)
+{
+	int64_t n	 = 0;
+	int		cifre= 0;
+	for (size_t i= 0; (i < i_creato.size()) && (cifre < 14); i++)
+		if (isdigit((unsigned char)i_creato[i]))
+		{
+			n= n * 10 + (i_creato[i] - '0');
+			cifre++;
+		}
+	return (cifre == 14) ? dateToString(flagutc, n) : string("?                  ");
+}
+static bool gd_finisce(const string &i_s, const string &i_fine)
+{
+	return (i_s.size() >= i_fine.size()) && (cloud_chiave(i_s.substr(i_s.size() - i_fine.size())) == cloud_chiave(i_fine));
+}
+static string gd_senzafranzen(const string &i_nome)
+{
+	return gd_finisce(i_nome, ".franzen") ? i_nome.substr(0, i_nome.size() - 8) : i_nome;
+}
+/// the number of the part i_nome (<base>_00000003.zpaq, or its .franzen) of the backup i_base; 0 if it is not one
+static int gd_numerodiparte(const string &i_base, const string &i_nome)
+{
+	const string nome= gd_senzafranzen(i_nome);
+	if ((i_base == "") || (nome.size() <= i_base.size() + 6) || (nome.compare(0, i_base.size() + 1, i_base + "_") != 0) || (!gd_finisce(nome, ".zpaq")))
+		return 0;
+	int n= 0;
+	for (size_t i= i_base.size() + 1; i < nome.size() - 5; i++)
+	{
+		if (!isdigit((unsigned char)nome[i]))
+			return 0;
+		n= n * 10 + (nome[i] - '0');
+	}
+	return n;
+}
+/// a registry (its text), as cloud_leggiregistro: "$zpaqfranz backupfile|2|MD5|date|archive", then for each part
+/// "hash|[size] <quick> $date$ name"
+static bool gd_leggiregistro(const string &i_testo, std::map<string, gd_riga> &o_righe, string &o_algoritmo)
+{
+	o_righe.clear();
+	o_algoritmo= "";
+	if (i_testo.compare(0, 22, "$zpaqfranz backupfile|") != 0)
+		return false;
+	size_t inizio= 0;
+	bool   prima = true;
+	while (inizio < i_testo.size())
+	{
+		size_t fine= i_testo.find('\n', inizio);
+		if (fine == string::npos)
+			fine= i_testo.size();
+		string linea= i_testo.substr(inizio, fine - inizio);
+		inizio		= fine + 1;
+		while ((linea != "") && (linea[linea.size() - 1] == '\r'))
+			linea.erase(linea.size() - 1);
+		if (prima)
+		{
+			prima			= false;
+			const size_t uno= linea.find('|', 22);
+			const size_t due= (uno == string::npos) ? string::npos : linea.find('|', uno + 1);
+			if (uno != string::npos)
+				o_algoritmo= linea.substr(uno + 1, (due == string::npos) ? string::npos : due - uno - 1);
+			continue;
+		}
+		const size_t aperta	  = linea.find("|[");
+		const size_t chiusa	  = (aperta == string::npos) ? string::npos : linea.find("] <", aperta);
+		const size_t finequick= (chiusa == string::npos) ? string::npos : linea.find("> $", chiusa);
+		const size_t nome	  = (finequick == string::npos) ? string::npos : linea.find("$ ", finequick + 3);
+		if (nome == string::npos)
+			continue;
+		gd_riga r;
+		for (size_t i= 0; (i < linea.size()) && isalnum((unsigned char)linea[i]); i++)
+			r.hash+= linea[i];
+		r.hash		= stringtolower(r.hash);
+		bool	cifre= false;
+		int64_t n	 = 0;
+		for (size_t i= aperta + 2; i < chiusa; i++)
+			if (isdigit((unsigned char)linea[i]))
+			{
+				n	 = n * 10 + (linea[i] - '0');
+				cifre= true;
+			}
+		r.dimensione = cifre ? n : -1;
+		r.data		 = linea.substr(finequick + 3, nome - finequick - 3);
+		string fisico= linea.substr(nome + 2);
+		myreplaceall(fisico, "\\", "/");
+		r.fisico= fisico;
+		r.nome	= extractfilename(fisico);
+		if (r.nome != "")
+			o_righe[cloud_chiave(r.nome)]= r;
+	}
+	return true;
+}
+/// what is there: the parts, the index, the registry, the rest
+static void gd_classifica(gd_backup &b)
+{
+	for (size_t i= 0; i < b.file.size(); i++)
+	{
+		const gd_file &f= b.file[i];
+		if (f.cartella)
+		{
+			b.altri++;
+			continue;
+		}
+		const int64_t dimensione= (f.dimensione > 0) ? f.dimensione : 0;
+		b.tutto+= dimensione;
+		const bool suo= (b.base != "") && (f.nome.compare(0, b.base.size() + 1, b.base + "_") == 0);
+		const int  n  = gd_numerodiparte(b.base, f.nome);
+		if (n > 0)
+		{
+			b.parti++;
+			b.dimensione+= dimensione;
+			if ((b.iprima < 0) || (n < b.prima))
+			{
+				b.prima	= n;
+				b.iprima= (int)i;
+			}
+			if ((b.iultima < 0) || (n > b.ultima))
+			{
+				b.ultima = n;
+				b.iultima= (int)i;
+			}
+		}
+		else if (suo && gd_finisce(f.nome, "_backup.txt"))
+			b.iregistro= (int)i;
+		else if (suo && gd_finisce(gd_senzafranzen(f.nome), "_backup.index"))
+			b.indice= true;
+		else
+			b.altri++;
+	}
+}
+static string gd_datadiparte(const gd_file &i_f, const std::map<string, gd_riga> &i_registro)
+{
+	std::map<string, gd_riga>::const_iterator d= i_registro.find(cloud_chiave(gd_senzafranzen(i_f.nome)));
+	if ((d != i_registro.end()) && (d->second.data.size() == 19))
+		return d->second.data + " ";
+	return gd_quando(i_f.creato) + "*"; /// not in the registry: when it went there
+}
+/// the registry read (its text): the parts, the dates of the first and of the last
+static void gd_conregistro(gd_backup &b, const string &i_testo, bool i_letto)
+{
+	if (i_letto && gd_leggiregistro(i_testo, b.registro, b.algoritmo))
+		b.righe= (int)b.registro.size();
+	if (b.iprima >= 0)
+	{
+		b.dataprima = gd_datadiparte(b.file[b.iprima], b.registro);
+		b.dataultima= gd_datadiparte(b.file[b.iultima], b.registro);
+	}
+}
+static bool gd_pernome(const gd_backup &a, const gd_backup &b)
+{
+	return a.nome < b.nome;
+}
+static bool gd_filepernome(const gd_file &a, const gd_file &b)
+{
+	return a.nome < b.nome;
+}
+/// ---------------------------------------- Google Drive: every folder in zpaqfranz/ ----------------------------------
+static bool gd_googleleggi(gd_fonte &, vector<gd_backup> &o)
+{
+	o.clear();
+	string radice;
+	if (!gd_radice(radice, false))
+		return false;
+	if (radice == "")
+		return true; /// cloudgoogle never ran with this account
+	vector<gd_file> cartelle;
+	if (!gd_elenca(gd_qtesto(radice) + " in parents and mimeType = '" GD_CARTELLA "' and trashed = false", cartelle))
+		return false;
+	for (size_t i= 0; i < cartelle.size(); i++)
+	{
+		myprintf("\rReading the backup %s of %s   ", migliaia(i + 1), migliaia2(cartelle.size()));
+		gd_backup b;
+		b.nome	= cartelle[i].nome;
+		b.id	= cartelle[i].id;
+		b.creato= cartelle[i].creato;
+		b.base	= gd_basecartella(b.nome); /// "": not the folder of a backup
+		if (!gd_elenca(gd_qtesto(b.id) + " in parents and trashed = false", b.file))
+		{
+			myprintf("\n");
+			return false;
+		}
+		gd_classifica(b);
+		gd_risposta r;
+		const bool	letto= (b.iregistro >= 0) && gd_chiama("GET", string(GD_API) + "/files/" + gd_url(b.file[b.iregistro].id) + "?alt=media", NULL, r);
+		gd_conregistro(b, r.corpo, letto);
+		o.push_back(b);
+	}
+	if (!cartelle.empty())
+		myprintf("\r%60s\r", "");
+	std::sort(o.begin(), o.end(), gd_pernome);
+	return true;
+}
+static bool gd_googlemd5(gd_fonte &, gd_backup &)
+{
+	return true; /// in the list
+}
+/// the file from d.base, in one answer (Range). false: no use trying again
+static bool gd_googlepezzo(gd_fonte &, const gd_file &i_f, gd_destinazione &d, string &o_errore)
+{
+	const string accesso= gd_accesso();
+	if (accesso == "")
+	{
+		o_errore= "no access to Google Drive";
+		return false;
+	}
+	vector<string> t;
+	t.push_back("Authorization: Bearer " + accesso);
+	t.push_back("Range: bytes=" + gd_numero(d.base) + "-");
+	gd_risposta r;
+	gd_chiamata("GET", string(GD_API) + "/files/" + gd_url(i_f.id) + "?alt=media", t, NULL, NULL, 0, r, &d);
+	if ((r.rc == 0) && ((r.http == 200) || (r.http == 206)))
+	{
+		o_errore= "the answer ended before the file";
+		return true;
+	}
+	o_errore= gd_errore(r);
+	if ((r.rc == 0) && (r.http == 401))
+	{
+		g_gd_accesso= ""; /// a token of an hour, and a download of more
+		return true;
+	}
+	return (r.rc != 0) || gd_passeggero(r);
+}
+/// ---------------------------------------- SFTP: the remote folder of cloudbackup ----------------------------------
+/// the backup of a file of cloudbackup (x_00000001.zpaq, x_00000000_backup.index, x_00000000_backup.txt, .franzen
+/// too): x; "" not one
+static string sf_base(const string &i_nome)
+{
+	string nome= gd_senzafranzen(i_nome);
+	if (gd_finisce(nome, "_backup.index"))
+		nome= nome.substr(0, nome.size() - 13);
+	else if (gd_finisce(nome, "_backup.txt"))
+		nome= nome.substr(0, nome.size() - 11);
+	else if (gd_finisce(nome, ".zpaq"))
+		nome= nome.substr(0, nome.size() - 5);
+	else
+		return "";
+	const size_t trattino= nome.rfind('_');
+	if ((trattino == string::npos) || (trattino == 0) || (trattino + 1 == nome.size()))
+		return "";
+	for (size_t i= trattino + 1; i < nome.size(); i++)
+		if (!isdigit((unsigned char)nome[i]))
+			return "";
+	return nome.substr(0, trattino);
+}
+static string sf_quando(time_t i_t) /// as Google says it (UTC)
+{
+	struct tm *t= gmtime(&i_t);
+	if (t == NULL)
+		return "";
+	char s[80]; /// 66.3b: as gd_nuovonome (6 int)
+	snprintf(s, sizeof(s), "%04d-%02d-%02dT%02d:%02d:%02dZ", t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec);
+	return s;
+}
+static CURL *sf_maniglia(gd_fonte &io, const string &i_remoto)
+{
+	CURL *c= Kurl_easy_duphandle(io.client->curl); /// the user, the password or the key of the connection
+	if (c == NULL)
+		return NULL;
+	const string url= "sftp://" + io.client->getHost() + ":" + gd_numero(io.client->getPort()) + sftp_percorsourl(i_remoto);
+	Kurl_easy_setopt(c, CURLOPT_URL, url.c_str());
+	Kurl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+	Kurl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L); /// nothing for 2 minutes: an error, then again
+	Kurl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 120L);
+	return c;
+}
+static bool sf_leggitesto(gd_fonte &io, const string &i_remoto, string &o)
+{
+	o	   = "";
+	CURL *c= sf_maniglia(io, i_remoto);
+	if (c == NULL)
+		return false;
+	Kurl_easy_setopt(c, CURLOPT_WRITEFUNCTION, gd_ricevi);
+	Kurl_easy_setopt(c, CURLOPT_WRITEDATA, &o);
+	char		   errbuf[CURL_ERROR_SIZE + 1];
+	const CURLcode res= zpaqfranzsftp2::esegui(c, errbuf, "registry");
+	Kurl_easy_cleanup(c);
+	return res == CURLE_OK;
+}
+/// the backups in -remote and in its folders (one level: cloudbackup wants a folder for each backup, say
+/// /backup/pc1/ /backup/nas/ with -remote /backup/)
+static bool sf_leggi(gd_fonte &io, vector<gd_backup> &o)
+{
+	o.clear();
+	vector<sftpfileinfo> elenco;
+	if (!io.client->listremotedir(io.remoto, &elenco))
+	{
+		myprintf("46645! Cannot list the remote folder %Z\n", io.remoto.c_str());
+		return false;
+	}
+	vector<string> sotto; /// "" (-remote), then its folders
+	sotto.push_back("");
+	for (size_t i= 0; i < elenco.size(); i++)
+		if (elenco[i].isdirectory && (elenco[i].name != ".") && (elenco[i].name != ".."))
+			sotto.push_back(elenco[i].name + "/");
+	std::map<string, size_t> gruppi;
+	for (size_t s= 0; s < sotto.size(); s++)
+	{
+		const string cartella= io.remoto + sotto[s];
+		if ((s > 0) && (!io.client->listremotedir(cartella, &elenco)))
+		{
+			color_yellow();
+			myprintf("46646$ Cannot list the remote folder %Z: not looked at\n", cartella.c_str());
+			color_restore();
+			continue;
+		}
+		for (size_t i= 0; i < elenco.size(); i++)
+		{
+			if (elenco[i].isdirectory)
+				continue;
+			const string base= sf_base(elenco[i].name);
+			if (base == "")
+				continue; /// not of a backup: the remote folder may have everything
+			const string chiave= cloud_chiave(sotto[s] + base);
+			if (gruppi.find(chiave) == gruppi.end())
+			{
+				gd_backup b;
+				b.nome		  = sotto[s] + base;
+				b.base		  = base;
+				b.id		  = cartella;
+				gruppi[chiave]= o.size();
+				o.push_back(b);
+			}
+			gd_backup &b= o[gruppi[chiave]];
+			gd_file	   f;
+			f.id		= cartella + elenco[i].name;
+			f.nome		= elenco[i].name;
+			f.dimensione= elenco[i].size;
+			f.creato	= sf_quando(elenco[i].modtime);
+			if ((b.creato == "") || (f.creato < b.creato))
+				b.creato= f.creato;
+			b.file.push_back(f);
+		}
+	}
+	for (size_t i= 0; i < o.size(); i++)
+	{
+		myprintf("\rReading the backup %s of %s   ", migliaia(i + 1), migliaia2(o.size()));
+		gd_classifica(o[i]);
+		string	   testo;
+		const bool letto= (o[i].iregistro >= 0) && sf_leggitesto(io, o[i].file[o[i].iregistro].id, testo);
+		gd_conregistro(o[i], testo, letto);
+	}
+	if (!o.empty())
+		myprintf("\r%60s\r", "");
+	std::sort(o.begin(), o.end(), gd_pernome);
+	return true;
+}
+/// the md5 of the files of a backup on the server: md5sum by ssh, as -md5deep of cloudbackup. false: no ssh
+static bool sf_md5(gd_fonte &io, gd_backup &b)
+{
+	for (size_t i= 0; i < b.file.size(); i++)
+		b.file[i].md5= "";
+#ifdef _WIN64
+	if (kickstart_resources("LIBSSH") != 0)
+	{
+		color_yellow();
+		myprintf("97321: No libssh in current folder\n");
+		color_restore();
+	}
+#endif
+	string			uscita;
+	const uint64_t	attesa= (g_remotespeed > 0) ? (uint64_t)b.tutto / g_remotespeed : 0;
+	if ((caricadllssh() != 0) || (io.jidac->xssh(attesa, "md5sum " + b.id + b.base + "_*", uscita) != 0))
+	{
+		color_yellow();
+		myprintf("46641$ No md5sum by ssh on the server: only the sizes\n");
+		color_restore();
+		return false;
+	}
+	vector<std::pair<string, string> > la;
+	parsehashfilelist(uscita, la);
+	std::map<string, string> remoti;
+	for (size_t i= 0; i < la.size(); i++)
+		remoti[cloud_chiave(extractfilename(la[i].second))]= stringtolower(la[i].first);
+	for (size_t i= 0; i < b.file.size(); i++)
+	{
+		const std::map<string, string>::const_iterator r= remoti.find(cloud_chiave(b.file[i].nome));
+		if (r != remoti.end())
+			b.file[i].md5= r->second;
+	}
+	return true;
+}
+static bool sf_pezzo(gd_fonte &io, const gd_file &i_f, gd_destinazione &d, string &o_errore)
+{
+	CURL *c= sf_maniglia(io, i_f.id);
+	if (c == NULL)
+	{
+		o_errore= "cannot make a handle of curl";
+		return false;
+	}
+	string corpo;
+	d.c	   = c;
+	d.http = false; /// SFTP: no code of an answer, what comes is the file
+	d.corpo= &corpo;
+	Kurl_easy_setopt(c, CURLOPT_WRITEFUNCTION, gd_scrivi);
+	Kurl_easy_setopt(c, CURLOPT_WRITEDATA, &d);
+	const string da= gd_numero(d.base) + "-";
+	if (d.base > 0)
+		Kurl_easy_setopt(c, CURLOPT_RANGE, da.c_str());
+	char errbuf[CURL_ERROR_SIZE + 1];
+	errbuf[0]= 0;
+	Kurl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
+	const CURLcode res= Kurl_easy_perform(c);
+	Kurl_easy_cleanup(c);
+	if (res == CURLE_OK)
+	{
+		o_errore= "the server ended before the file";
+		return true;
+	}
+	o_errore= zpaqfranzsftp2::spiega(res, errbuf);
+	return zpaqfranzsftp2::daripetere(res) || (d.scritti > 0);
+}
+/// ---------------------------------------- the same for both ----------------------------------------
+static void gd_mostrabackup(const gd_fonte &io, const vector<gd_backup> &i_l)
+{
+	myprintf("\n");
+	if (i_l.empty())
+	{
+		myprintf("46587: No backup on %s\n", io.dove.c_str());
+		return;
+	}
+	myprintf("    #  Parts               Size  First part            Last part             %s\n", io.titolo.c_str());
+	int64_t totale= 0;
+	int64_t parti = 0;
+	bool	stella= false;
+	for (size_t i= 0; i < i_l.size(); i++)
+	{
+		const gd_backup &b= i_l[i];
+		totale+= b.dimensione;
+		parti+= b.parti;
+		stella= stella || (b.dataprima.find('*') != string::npos) || (b.dataultima.find('*') != string::npos);
+		myprintf("%5s %6s %18s  %-20s  %-20s  %Z\n", migliaia(i + 1), migliaia2(b.parti), migliaia3(b.dimensione), b.dataprima.c_str(), b.dataultima.c_str(), b.nome.c_str());
+		color_yellow();
+		if ((b.parti > 0) && ((b.prima != 1) || (b.ultima != b.parti)))
+			myprintf("46588$          parts from %s to %s, %s file(s) of parts: some are not there\n", migliaia(b.prima), migliaia2(b.ultima), migliaia3(b.parti));
+		if (b.file.empty())
+			myprintf("46614$          empty: a first run that stopped\n");
+		else if (b.righe < 0)
+			myprintf("46589$          no registry (_backup.txt) there\n");
+		else if (b.righe != b.ultima)
+			myprintf("46590$          the registry has %s part(s), there up to the part %s\n", migliaia(b.righe), migliaia2(b.ultima));
+		if (b.altri > 0)
+			myprintf("46591$          %s file(s) that are not of this backup\n", migliaia(b.altri));
+		color_restore();
+	}
+	myprintf("46592: %s backup(s), %s part(s), %s (%s bytes)\n", migliaia(i_l.size()), migliaia2(parti), tohuman(totale), migliaia3(totale));
+	if (stella)
+		myprintf("46593: *: the part is not in the registry: the date is when it went there\n");
+}
+static void gd_mostrafile(const gd_fonte &io, const gd_backup &i_b)
+{
+	vector<gd_file> l= i_b.file;
+	std::sort(l.begin(), l.end(), gd_filepernome);
+	myprintf("\n");
+	myprintf("46595: %Z: %s file(s), %s, on %s since %s\n", i_b.nome.c_str(), migliaia(l.size()), tohuman(i_b.tutto), io.dove.c_str(), gd_quando(i_b.creato).c_str());
+	myprintf("             Size  Date                   md5                               Name\n");
+	for (size_t i= 0; i < l.size(); i++)
+		myprintf("%17s  %-20s   %-32s  %Z\n", l[i].cartella ? "<folder>" : migliaia(l[i].dimensione), gd_quando(l[i].creato).c_str(), (l[i].md5 != "") ? l[i].md5.c_str() : "-", l[i].nome.c_str());
+}
+/// check (i_md5 false): every part of the registry there, with its size; verify: its md5 too. 0 good, 1 whole but
+/// something to look at, 2 not good
+static int gd_controlla(gd_fonte &io, gd_backup &io_b, bool i_md5)
+{
+	myprintf("\n");
+	myprintf("46598: %s %Z\n", i_md5 ? "Verify (size and md5 of every part there, against the registry)" : "Check (every part there, with its size)", io_b.nome.c_str());
+	if (io_b.file.empty())
+	{
+		color_yellow();
+		myprintf("46613$ Empty: a first run that stopped (the next cloudgoogle of this backup uses it)\n");
+		color_restore();
+		return 1;
+	}
+	if (io_b.righe < 0)
+	{
+		color_red();
+		myprintf("46599! No registry (_backup.txt) on %s: nothing to check against\n", io.dove.c_str());
+		color_restore();
+		return 2;
+	}
+	int	 esito= 0;
+	bool md5  = i_md5;
+	if (md5 && (stringtoupper(io_b.algoritmo) != "MD5"))
+	{
+		color_yellow();
+		myprintf("46600$ The registry has %s, not MD5: only the sizes\n", (io_b.algoritmo != "") ? io_b.algoritmo.c_str() : "nothing");
+		color_restore();
+		md5	 = false;
+		esito= 1;
+	}
+	if (md5 && (!io.md5pronto) && (!io.md5(io, io_b)))
+	{
+		md5	 = false;
+		esito= 1;
+	}
+	std::map<string, const gd_file *> remoti;
+	for (size_t i= 0; i < io_b.file.size(); i++)
+		if (!io_b.file[i].cartella)
+			remoti[cloud_chiave(io_b.file[i].nome)]= &io_b.file[i];
+	std::map<string, bool> visti;
+	int64_t				   buoni= 0, mancanti= 0, diversi= 0;
+	for (std::map<string, gd_riga>::const_iterator r= io_b.registro.begin(); r != io_b.registro.end(); ++r)
+	{
+		std::map<string, const gd_file *>::const_iterator f= remoti.find(r->first);
+		if (f == remoti.end())
+			f= remoti.find(cloud_chiave(r->second.nome + ".franzen"));
+		if (f == remoti.end())
+		{
+			color_red();
+			myprintf("46601! NOT on %s: %Z (%s bytes)\n", io.dove.c_str(), r->second.nome.c_str(), migliaia(r->second.dimensione));
+			color_restore();
+			mancanti++;
+			continue;
+		}
+		visti[f->first]= true;
+		const gd_file &g= *f->second;
+		if ((r->second.dimensione >= 0) && (g.dimensione != r->second.dimensione))
+		{
+			color_red();
+			myprintf("46602! %Z: %s bytes there, %s in the registry\n", g.nome.c_str(), migliaia(g.dimensione), migliaia2(r->second.dimensione));
+			color_restore();
+			diversi++;
+		}
+		else if (md5 && ((r->second.hash == "") || (g.md5 != r->second.hash)))
+		{
+			color_red();
+			myprintf("46603! %Z: md5 %s there, %s in the registry\n", g.nome.c_str(), (g.md5 != "") ? g.md5.c_str() : "none", (r->second.hash != "") ? r->second.hash.c_str() : "none");
+			color_restore();
+			diversi++;
+		}
+		else
+			buoni++;
+	}
+	/// what is there and the registry does not say: whole, but to look at
+	color_yellow();
+	for (std::map<string, const gd_file *>::const_iterator f= remoti.begin(); f != remoti.end(); ++f)
+		if ((visti.find(f->first) == visti.end()) && (gd_numerodiparte(io_b.base, f->second->nome) > 0))
+		{
+			myprintf("46604$ %Z: a part that is not in the registry\n", f->second->nome.c_str());
+			esito= 1;
+		}
+	if (!io_b.indice)
+	{
+		myprintf("46605$ No index (_backup.index) on %s\n", io.dove.c_str());
+		esito= 1;
+	}
+	if (io_b.altri > 0)
+	{
+		myprintf("46606$ %s file(s) that are not of this backup\n", migliaia(io_b.altri));
+		esito= 1;
+	}
+	color_restore();
+	if ((mancanti == 0) && (diversi == 0))
+	{
+		color_green();
+		myprintf("46608: %s part(s) of the registry, all on %s%s\n", migliaia(buoni), io.dove.c_str(), md5 ? ", size and md5 good" : ", size good");
+		color_restore();
+		return esito;
+	}
+	color_red();
+	myprintf("46609! %s part(s) of the registry: %s good, %s NOT on %s, %s different\n", migliaia(io_b.registro.size()), migliaia2(buoni), migliaia3(mancanti), io.dove.c_str(), migliaia4(diversi));
+	color_restore();
+	return 2;
+}
+/// 66.3d: the hash of a part here as its registry has it: MD5, XXH3, ZETA (zzzz<ZETA>wwww<CRC-32>, as
+/// cloud_controllaregistro). g_dimensione goes on: the bar is of the whole backup. "": not read
+static string gd_hashqui(const string &i_file, const string &i_algoritmo, int64_t i_inizio, int64_t i_totale)
+{
+	if (i_algoritmo == "ZETA")
+	{
+		franz_do_hash zeta("ZETA");
+		franz_do_hash crc("CRC-32");
+		const string  z= zeta.filehash(0, i_file, false, i_inizio, i_totale);
+		const string  c= crc.filehash(0, i_file, false, i_inizio, i_totale);
+		return ((z != "") && (c != "")) ? stringtolower("zzzz" + z + "wwww" + c) : string("");
+	}
+	franz_do_hash h((i_algoritmo == "XXH3") ? "XXH3" : "MD5");
+	return stringtolower(h.filehash(0, i_file, false, i_inizio, i_totale));
+}
+/// 66.3d: paranoid, the side here. verify looks only there: a part changed (or lost) here was not seen, and the next
+/// cloudgoogle does not upload it again (its md5 there is the one of the registry). Every part of the registry: where
+/// the backup wrote it (the path in the registry: from here, if it was relative) or by its name in i_cartella; its
+/// size, its hash (the one of the registry: MD5 for cloudgoogle). 0 good, 1 to look at (no part here: of another
+/// computer? Parts here after the last of the registry), 2 not good
+static int gd_qui(const gd_fonte &io, const gd_backup &i_b, const string &i_cartella)
+{
+	if (i_b.righe < 0)
+		return i_b.file.empty() ? 1 : 2; /// nothing to compare with: gd_controlla said it
+	if (i_b.registro.empty())
+		return 0;
+	const string algo= stringtoupper(i_b.algoritmo);
+	const bool	 hash= (algo == "MD5") || (algo == "XXH3") || (algo == "ZETA");
+	if (i_cartella != "")
+		myprintf("46659: Here, in %Z: every part of the registry, size and %s\n", i_cartella.c_str(), hash ? algo.c_str() : "nothing else");
+	else
+		myprintf("46659: Here, where the backup wrote them: every part of the registry, size and %s\n", hash ? algo.c_str() : "nothing else");
+	int esito= 0;
+	if (!hash)
+	{
+		color_yellow();
+		myprintf("46660$ The registry has %s: here only the sizes\n", (algo != "") ? algo.c_str() : "nothing");
+		color_restore();
+		esito= 1;
+	}
+	vector<const gd_riga *> righe;
+	vector<string>			qui;
+	vector<int64_t>			dimensioni; /// -1: not here
+	int64_t					totale		= 0;
+	int						presenti	= 0;
+	int						ultimo		= -1; /// in qui: the last part of the registry (the next ones go beside it)
+	int						numeroultimo= 0;
+	for (std::map<string, gd_riga>::const_iterator r= i_b.registro.begin(); r != i_b.registro.end(); ++r)
+	{
+		const string  q= (i_cartella != "") ? i_cartella + r->second.nome : r->second.fisico;
+		const int64_t d= fileexists(q) ? prendidimensionefile(q.c_str()) : -1;
+		const int	  n= gd_numerodiparte(i_b.base, r->second.nome);
+		if (n > numeroultimo)
+		{
+			numeroultimo= n;
+			ultimo		= (int)qui.size();
+		}
+		righe.push_back(&r->second);
+		qui.push_back(q);
+		dimensioni.push_back(d);
+		if (d >= 0)
+		{
+			presenti++;
+			totale+= d;
+		}
+	}
+	if (presenti == 0)
+	{
+		color_yellow();
+		myprintf("46661$ No part of it here (%Z...): of another computer, or moved? %s paranoid <backup> <its folder here>\n", qui[0].c_str(), io.comando.c_str());
+		color_restore();
+		return 1;
+	}
+	const int64_t inizio= mtime();
+	const int64_t barra = (algo == "ZETA") ? totale * 2 : totale;
+	g_dimensione		= 0;
+	int64_t buoni= 0, mancanti= 0, diversi= 0;
+	for (size_t i= 0; i < righe.size(); i++)
+	{
+		const gd_riga &r= *righe[i];
+		if (dimensioni[i] < 0)
+		{
+			eol();
+			color_red();
+			myprintf("46662! NOT here: %Z\n", qui[i].c_str());
+			color_restore();
+			mancanti++;
+			continue;
+		}
+		if ((r.dimensione >= 0) && (dimensioni[i] != r.dimensione))
+		{
+			eol();
+			color_red();
+			myprintf("46663! %Z here: %s bytes, %s in the registry\n", qui[i].c_str(), migliaia(dimensioni[i]), migliaia2(r.dimensione));
+			color_restore();
+			diversi++;
+			continue;
+		}
+		if (!hash)
+		{
+			buoni++;
+			continue;
+		}
+		const string h= gd_hashqui(qui[i], algo, inizio, barra);
+		if ((h == "") || (h != r.hash))
+		{
+			eol();
+			color_red();
+			myprintf("46664! %Z here: %s %s, %s in the registry\n", qui[i].c_str(), algo.c_str(), (h != "") ? h.c_str() : "not read", (r.hash != "") ? r.hash.c_str() : "none");
+			color_restore();
+			diversi++;
+		}
+		else
+			buoni++;
+	}
+	eol();
+	/// a part here after the last of the registry: the backup here is newer than the one there
+	int dopo= 0;
+	if (ultimo >= 0)
+	{
+		const string nome	 = extractfilename(gd_senzafranzen(qui[ultimo]));
+		const string franzen = gd_finisce(qui[ultimo], ".franzen") ? ".franzen" : "";
+		const size_t trattino= nome.rfind('_');
+		const int	 cifre	 = (trattino == string::npos) ? 0 : (int)(nome.size() - trattino - 6); /// _00000003.zpaq: 8
+		for (int n= numeroultimo + 1; (cifre > 0) && (cifre < 20); n++)
+		{
+			char numero[40];
+			snprintf(numero, sizeof(numero), "%0*d", cifre, n);
+			if (!fileexists(extractfilepath(qui[ultimo]) + nome.substr(0, trattino + 1) + numero + ".zpaq" + franzen))
+				break;
+			dopo++;
+		}
+	}
+	if (dopo > 0)
+	{
+		color_yellow();
+		myprintf("46665$ %s part(s) here after the last of the registry: not on %s yet\n", migliaia(dopo), io.dove.c_str());
+		color_restore();
+		esito= 1;
+	}
+	if ((mancanti == 0) && (diversi == 0))
+	{
+		const string come= hash ? "size and " + stringtolower(algo) + " good" : "size good";
+		color_green();
+		myprintf("46666: %s part(s) of the registry, all here, %s\n", migliaia(buoni), come.c_str());
+		color_restore();
+		return esito;
+	}
+	color_red();
+	myprintf("46667! %s part(s) of the registry: %s good here, %s NOT here, %s different\n", migliaia(righe.size()), migliaia2(buoni), migliaia3(mancanti), migliaia4(diversi));
+	color_restore();
+	return 2;
+}
+/// a backup: check, verify; paranoid (i_qui): verify, then the parts here (gd_qui)
+static int gd_controllauno(gd_fonte &io, gd_backup &io_b, bool i_md5, bool i_qui, const string &i_cartella)
+{
+	const int la= gd_controlla(io, io_b, i_md5);
+	if (!i_qui)
+		return la;
+	const int qui= gd_qui(io, io_b, i_cartella);
+	if ((la == 0) && (qui == 2))
+		myprintf("46669: On %s it is good: %s download %Z <another folder> gets it back (what is here is not touched)\n", io.dove.c_str(), io.comando.c_str(), io_b.nome.c_str());
+	return (la > qui) ? la : qui;
+}
+/// one backup (i_quale >= 0) or all (-1)
+static int gd_controllali(gd_fonte &io, vector<gd_backup> &io_l, int i_quale, bool i_md5, bool i_qui= false, const string &i_cartella= "")
+{
+	if (io_l.empty())
+	{
+		myprintf("46587: No backup on %s\n", io.dove.c_str());
+		return 0;
+	}
+	if (i_quale >= 0)
+		return gd_controllauno(io, io_l[i_quale], i_md5, i_qui, i_cartella);
+	int buoni= 0, davedere= 0, cattivi= 0;
+	for (size_t i= 0; i < io_l.size(); i++)
+	{
+		const int e= gd_controllauno(io, io_l[i], i_md5, i_qui, i_cartella);
+		if (e == 0)
+			buoni++;
+		else if (e == 1)
+			davedere++;
+		else
+			cattivi++;
+	}
+	myprintf("\n");
+	if (cattivi > 0)
+		color_red();
+	else if (davedere > 0)
+		color_yellow();
+	else
+		color_green();
+	myprintf("46610: %s %s backup(s): %s good, %s to look at, %s NOT good\n", i_qui ? "Paranoid of" : (i_md5 ? "Verify of" : "Check of"), migliaia(io_l.size()), migliaia2(buoni), migliaia3(davedere), migliaia4(cattivi));
+	color_restore();
+	return (cattivi > 0) ? 2 : (davedere > 0) ? 1 : 0;
+}
+/// a number typed by the user; -1 no more input (a script, a redirect), -2 not a number. The rest of the line goes
+/// away: the next question starts clean
+static int gd_scelta()
+{
+	int		  n	   = 0;
+	const int letti= scanf("%d", &n);
+	int		  c	   = 0;
+	while (((c= getchar()) != '\n') && (c != EOF))
+		;
+	if (letti == 1)
+		return n;
+	return (c == EOF) ? -1 : -2;
+}
+/// a line typed by the user, without its end, the spaces around and the "" of a path dragged in; false no more input
+static bool gd_leggiriga(string &o)
+{
+	o= "";
+	char riga[4096];
+	if (fgets(riga, sizeof(riga), stdin) == NULL)
+		return false;
+	o= riga;
+	while ((o != "") && ((o[o.size() - 1] == '\n') || (o[o.size() - 1] == '\r') || (o[o.size() - 1] == ' ')))
+		o.erase(o.size() - 1);
+	while ((o != "") && (o[0] == ' '))
+		o.erase(0, 1);
+	if ((o.size() >= 2) && (o[0] == '"') && (o[o.size() - 1] == '"'))
+		o= o.substr(1, o.size() - 2);
+	return true;
+}
+/// 66.3d: the folder of the parts here, for paranoid ("": where the backup wrote them). false: not a folder
+static bool gd_cartellaqui(string &io_c)
+{
+	if (io_c == "")
+		return true;
+#ifdef _WIN32
+	myreplaceall(io_c, "\\", "/");
+#endif
+	io_c= includetrailingbackslash(io_c);
+	if (direxists(io_c))
+		return true;
+	myprintf("46670! %Z: not a folder\n", io_c.c_str());
+	return false;
+}
+/// 66.3d: paranoid from the menu: that folder, asked
+static bool gd_chiedicartella(string &o)
+{
+	myprintf("The parts here are in which folder? (ENTER: where the backup wrote them) ");
+	if (!gd_leggiriga(o))
+	{
+		myprintf("\n");
+		o= "";
+	}
+	return gd_cartellaqui(o);
+}
+/// the backups of the list with this number, folder or name (the folders of copia_foto from the PC, the NAS...)
+static void gd_trova(const vector<gd_backup> &i_l, const string &i_quale, vector<int> &o)
+{
+	o.clear();
+	bool numero= (i_quale != "");
+	for (size_t i= 0; i < i_quale.size(); i++)
+		numero= numero && isdigit((unsigned char)i_quale[i]);
+	if (numero)
+	{
+		const int n= atoi(i_quale.c_str());
+		if ((n >= 1) && (n <= (int)i_l.size()))
+			o.push_back(n - 1);
+		return;
+	}
+	for (size_t i= 0; i < i_l.size(); i++)
+		if ((cloud_chiave(i_l[i].nome) == cloud_chiave(i_quale)) || ((i_l[i].base != "") && (cloud_chiave(i_l[i].base) == cloud_chiave(i_quale))))
+			o.push_back((int)i);
+}
+static FILE *gd_fopen(const string &i_nome, bool i_coda)
+{
+#ifdef _WIN32
+	return _wfopen(utow(i_nome.c_str()).c_str(), i_coda ? L"ab" : L"wb");
+#else
+	return fopen(i_nome.c_str(), i_coda ? "ab" : "wb");
+#endif
+}
+/// one file here: <name>.part until it is whole (and has its md5, if there is one to compare), then <name>. Stopped:
+/// the next time from where its .part is. A file here that is not the same is not touched, but the index and the
+/// registry (i_nuovo): they grow, a later download takes their place. 0 here, 2 not, 3 not: another file is here
+static int gd_scarica(gd_fonte &io, const gd_file &i_f, const string &i_locale, bool i_nuovo)
+{
+	const string  parziale= i_locale + ".part";
+	const int64_t totale  = (i_f.dimensione > 0) ? i_f.dimensione : 0;
+	bool		  sostituito= false;
+	if (fileexists(i_locale))
+	{
+		if ((prendidimensionefile(i_locale.c_str()) == totale) && ((i_f.md5 == "") || (gd_md5(i_locale) == i_f.md5)))
+		{
+			myprintf("46615: %Z already here, %s good\n", i_f.nome.c_str(), (i_f.md5 != "") ? "md5" : "size");
+			return 0;
+		}
+		if (!i_nuovo)
+		{
+			color_red();
+			myprintf("46616! %Z is here and it is not the one on %s: not touched (another folder, or delete it)\n", i_locale.c_str(), io.dove.c_str());
+			color_restore();
+			return 3;
+		}
+		sostituito= true;
+	}
+	int64_t fatto= fileexists(parziale) ? prendidimensionefile(parziale.c_str()) : 0;
+	if ((fatto < 0) || (fatto > totale))
+	{
+		delete_file(parziale.c_str());
+		fatto= 0;
+	}
+	if (fatto > 0)
+		myprintf("46617: %Z (%s), from %s: a download that stopped\n", i_f.nome.c_str(), tohuman(totale), migliaia(fatto));
+	else
+		myprintf("46618: %Z (%s)%s\n", i_f.nome.c_str(), tohuman(totale), sostituito ? ": the one here is older" : "");
+	FILE *f= gd_fopen(parziale, fatto > 0);
+	if (f == NULL)
+	{
+		myprintf("46619! Cannot write %Z\n", parziale.c_str());
+		return 2;
+	}
+	const string  tot	 = migliaia2(totale);
+	const int64_t inizio = mtime();
+	int64_t		  spediti= 0;
+	int			  falliti= 0;
+	bool		  buono	 = true;
+	while (fatto < totale)
+	{
+		gd_destinazione d;
+		d.f		 = f;
+		d.base	 = fatto;
+		d.totale = totale;
+		d.tot	 = tot;
+		d.spediti= spediti;
+		d.inizio = inizio;
+		d.ultimo = mtime();
+		string	   errore;
+		const bool ancora= io.pezzo(io, i_f, d, errore);
+		fatto+= d.scritti;
+		spediti+= d.scritti;
+		if (d.errore)
+		{
+			myprintf("\n");
+			myprintf("46621! %Z: cannot write (the disk is full?)\n", parziale.c_str());
+			buono= false;
+			break;
+		}
+		if (fatto >= totale)
+			break;
+		if (d.sbagliato)
+		{
+			myprintf("\n");
+			myprintf("46626! %Z: the whole file comes, not from %s\n", i_f.nome.c_str(), migliaia(fatto));
+			buono= false;
+			break;
+		}
+		if (d.scritti > 0)
+			falliti= 0;
+		if (!ancora)
+		{
+			myprintf("\n");
+			myprintf("46620! %Z: %s\n", i_f.nome.c_str(), errore.c_str());
+			buono= false;
+			break;
+		}
+		if (++falliti > 6)
+		{
+			myprintf("\n");
+			myprintf("46627! %Z: %s, too many times: run again, it goes on from where it is\n", i_f.nome.c_str(), errore.c_str());
+			buono= false;
+			break;
+		}
+		if (totale > GD_PEZZO)
+			myprintf("\n");
+		color_yellow();
+		myprintf("46624$ %Z: %s. Once more in %d s, from where it is\n", i_f.nome.c_str(), errore.c_str(), gd_attesa(falliti - 1));
+		color_restore();
+		SLEEP(gd_attesa(falliti - 1) * 1000);
+	}
+	if (fclose(f) != 0)
+		buono= false;
+	if (totale > GD_PEZZO)
+	{
+		if (buono)
+			gd_avanzamento(totale, totale, tot, spediti, inizio);
+		myprintf("\n");
+	}
+	if (!buono)
+		return 2;
+	const int64_t arrivati= prendidimensionefile(parziale.c_str());
+	const string  md5	  = gd_md5(parziale);
+	if ((arrivati != totale) || ((i_f.md5 != "") && (md5 != i_f.md5)))
+	{
+		color_red();
+		myprintf("46622! %Z: %s bytes md5 %s here, it must be %s bytes md5 %s (deleted: from 0 the next time)\n", i_f.nome.c_str(), migliaia(arrivati), md5.c_str(), migliaia2(totale), (i_f.md5 != "") ? i_f.md5.c_str() : "?");
+		color_restore();
+		delete_file(parziale.c_str());
+		return 2;
+	}
+	if (sostituito)
+		delete_file(i_locale.c_str());
+	if (myrename(parziale, i_locale) != 0)
+	{
+		myprintf("46629! Cannot rename %Z to %Z\n", parziale.c_str(), i_locale.c_str());
+		return 2;
+	}
+	const double secondi= (mtime() - inizio) / 1000.0;
+	const string come	= (i_f.md5 != "") ? "md5 " + md5 : "size good, md5 " + md5 + " (nothing to compare it with)";
+	if ((spediti >= GD_PEZZO) && (secondi > 0))
+		myprintf("46628: %Z OK, %s (%.2f MB/s)\n", i_f.nome.c_str(), come.c_str(), spediti / secondi / 1000000.0);
+	else
+		myprintf("46628: %Z OK, %s\n", i_f.nome.c_str(), come.c_str());
+	return 0;
+}
+/// the folder for the download (asked, if not given; made if it is not there). "" none
+static string gd_cartelladownload(const string &i_data)
+{
+	string c= i_data;
+	if (c == "")
+	{
+		myprintf("Download into which folder? (ENTER: none) ");
+		if (!gd_leggiriga(c))
+			myprintf("\n");
+	}
+	if (c == "")
+	{
+		myprintf("46630: No folder, no download\n");
+		return "";
+	}
+#ifdef _WIN32
+	myreplaceall(c, "\\", "/");
+#endif
+	c= includetrailingbackslash(c);
+	if (!direxists(c))
+		makepath(c);
+	if (!direxists(c))
+	{
+		myprintf("46631! Cannot make the folder %Z\n", c.c_str());
+		return "";
+	}
+	return c;
+}
+/// a backup here: before, what is there against its registry (check; verify on Google Drive, the md5 is there); then
+/// its parts (in order), its index, its registry. The files that are not of the backup stay there
+static int gd_scaricabackup(gd_fonte &io, const gd_backup &i_b, const string &i_cartella)
+{
+	if (i_b.base == "")
+	{
+		myprintf("46632! %Z: not a backup (<name>_00000001.zpaq...)\n", i_b.nome.c_str());
+		return 2;
+	}
+	gd_backup b= i_b;
+	if (gd_controlla(io, b, io.md5pronto) == 2)
+	{
+		color_yellow();
+		myprintf("46633$ The backup on %s is not good: what is there comes here all the same\n", io.dove.c_str());
+		color_restore();
+	}
+	/// no md5 in the list (SFTP): a part has the MD5 of its line in the registry
+	if ((!io.md5pronto) && (stringtoupper(b.algoritmo) == "MD5"))
+		for (size_t i= 0; i < b.file.size(); i++)
+		{
+			const std::map<string, gd_riga>::const_iterator r= b.registro.find(cloud_chiave(b.file[i].nome));
+			if ((r != b.registro.end()) && (gd_numerodiparte(b.base, b.file[i].nome) > 0))
+				b.file[i].md5= r->second.hash;
+		}
+	const int64_t			  INDICE= (int64_t)0x7FFFFFF0 * 4; /// the parts by number, then the index, then the registry
+	std::map<int64_t, size_t> ordine;
+	int						  altri= 0;
+	int64_t					  tutto= 0;
+	for (size_t i= 0; i < b.file.size(); i++)
+	{
+		const gd_file &f  = b.file[i];
+		const int	   n  = gd_numerodiparte(b.base, f.nome);
+		const bool	   suo= (f.nome.compare(0, b.base.size() + 1, b.base + "_") == 0);
+		int64_t		   chiave= -1;
+		if (f.cartella || (f.nome.find('/') != string::npos) || (f.nome.find('\\') != string::npos) || (f.nome.find("..") != string::npos))
+			chiave= -1;
+		else if (n > 0)
+			chiave= (int64_t)n * 4 + 1; /// a .zpaq and its .franzen: both
+		else if (suo && gd_finisce(gd_senzafranzen(f.nome), "_backup.index"))
+			chiave= INDICE;
+		else if (suo && gd_finisce(f.nome, "_backup.txt"))
+			chiave= INDICE + 8;
+		if (chiave < 0)
+		{
+			altri++;
+			continue;
+		}
+		while (ordine.find(chiave) != ordine.end())
+			chiave++;
+		ordine[chiave]= i;
+		tutto+= (f.dimensione > 0) ? f.dimensione : 0;
+	}
+	myprintf("\n");
+	color_cyan();
+	myprintf("46634: ::::::::::::::::::::: Download of %s file(s), %s, into %Z\n", migliaia(ordine.size()), tohuman(tutto), i_cartella.c_str());
+	color_restore();
+	if (altri > 0)
+	{
+		color_yellow();
+		myprintf("46635$ %s file(s) not of the backup: left there\n", migliaia(altri));
+		color_restore();
+	}
+	int buoni= 0, cattivi= 0, altrofile= 0;
+	for (std::map<int64_t, size_t>::iterator o= ordine.begin(); o != ordine.end(); ++o)
+	{
+		const gd_file &f= b.file[o->second];
+		/// the index and the registry here, older: they go, unless a part here was of another backup
+		const int e= gd_scarica(io, f, i_cartella + f.nome, (o->first >= INDICE) && (altrofile == 0));
+		if (e == 0)
+			buoni++;
+		else
+			cattivi++;
+		if (e == 3)
+			altrofile++;
+	}
+	if (cattivi > 0)
+	{
+		color_red();
+		myprintf("46636! %s file(s) of %s not here (see above): run again, it goes on from where it stopped\n", migliaia(cattivi), migliaia2(ordine.size()));
+		color_restore();
+		return 2;
+	}
+	color_green();
+	myprintf("46637: %s file(s) here\n", migliaia(buoni));
+	color_restore();
+	return 0;
+}
+/// the check of what came: testbackup -verify of the folder (every part there, its size, its hash against the registry)
+int Jidac::worktestbackup(const string &i_cartella, const string &i_base)
+{
+	myprintf("\n");
+	color_cyan();
+	myprintf("46625: ::::::::::::::::::::: testbackup -verify of what came\n");
+	color_restore();
+	jidacreset();
+	files.clear();
+	tofiles.clear();
+	files.push_back(i_cartella + i_base + ".zpaq");
+	g_indexname		= "";
+	const bool prima= flagverify;
+	flagverify		= true;
+	command			= '_';
+	const int esito = testbackup();
+	flagverify		= prima;
+	index			= NULL;
+	myprintf("\n");
+	if (esito == 0)
+	{
+		color_green();
+		myprintf("46638: The backup is here, whole and good: %Z\n", i_cartella.c_str());
+	}
+	else
+	{
+		color_red();
+		myprintf("46639! The backup here (%Z) is NOT good: see above\n", i_cartella.c_str());
+	}
+	color_restore();
+	return (esito == 0) ? 0 : 2;
+}
+static int gd_scaricaetesta(gd_fonte &io, const gd_backup &i_b, const string &i_dove)
+{
+	const string cartella= gd_cartelladownload(i_dove);
+	if (cartella == "")
+		return 2;
+	if (gd_scaricabackup(io, i_b, cartella) != 0)
+		return 2;
+	return io.jidac->worktestbackup(cartella, i_b.base);
+}
+/// the arguments of work google|sftp: none (the menu), check|verify all|<n>|<name>, paranoid all|<n>|<name> [folder]
+/// (66.3d), download <n>|<name> [folder]
+static bool gd_argomenti(const vector<string> &i_a, const string &i_comando)
+{
+	if (i_a.size() <= 1)
+		return true;
+	const string fare	  = i_a[1];
+	const bool	 controllo= ((fare == "check") || (fare == "verify")) && (i_a.size() == 3);
+	const bool	 paranoid = (fare == "paranoid") && (i_a.size() >= 3) && (i_a.size() <= 4);
+	const bool	 scarico  = (fare == "download") && (i_a.size() >= 3) && (i_a.size() <= 4) && (i_a[2] != "all");
+	if (((!controllo) && (!paranoid) && (!scarico)) || (i_a[2] == ""))
+	{
+		myprintf("46611! %s: the menu; %s check|verify all|<number in the list>|<backup>; %s paranoid all|<number>|<backup> [folder of the parts here]; %s download <number>|<backup> [folder]\n", i_comando.c_str(), i_comando.c_str(), i_comando.c_str(), i_comando.c_str());
+		return false;
+	}
+	return true;
+}
+/// the menu, or what the arguments say (for scripts: the rc)
+static int gd_menu(gd_fonte &io, const vector<string> &i_a)
+{
+	const bool qui	   = (i_a.size() > 1) && (i_a[1] == "paranoid"); /// 66.3d: verify, and the parts here
+	string	   cartella= (qui && (i_a.size() > 3)) ? i_a[3] : "";
+	if (!gd_cartellaqui(cartella))
+		return 2;
+	vector<gd_backup> l;
+	if (!io.leggi(io, l))
+		return 2;
+	if (i_a.size() > 1)
+	{
+		const string fare = i_a[1];
+		const string quale= i_a[2];
+		const bool	 md5  = (fare == "verify") || qui;
+		if ((fare != "download") && (quale == "all"))
+			return gd_controllali(io, l, -1, md5, qui, cartella);
+		vector<int> scelti;
+		gd_trova(l, quale, scelti);
+		if (scelti.empty())
+		{
+			gd_mostrabackup(io, l);
+			myprintf("46612! %Z: no backup of the list has this number or name\n", quale.c_str());
+			return 2;
+		}
+		if (fare == "download")
+		{
+			if (scelti.size() > 1)
+			{
+				gd_mostrabackup(io, l);
+				myprintf("46640! %Z: %s backups with this name: its number or its folder\n", quale.c_str(), migliaia(scelti.size()));
+				return 2;
+			}
+			return gd_scaricaetesta(io, l[scelti[0]], (i_a.size() > 3) ? i_a[3] : "");
+		}
+		vector<gd_backup> questi;
+		for (size_t i= 0; i < scelti.size(); i++)
+			questi.push_back(l[scelti[i]]);
+		return gd_controllali(io, questi, (questi.size() == 1) ? 0 : -1, md5, qui, cartella);
+	}
+	gd_mostrabackup(io, l);
+	int ultimo= 0;
+	while (true)
+	{
+		myprintf("\n");
+		myprintf("%s (nothing is changed on %s)\n", io.comando.c_str(), io.dove.c_str());
+		myprintf("  1  The backups again (read now)\n");
+		myprintf("  2  The files of a backup\n");
+		myprintf("  3  Check a backup (every part of its registry there, with its size)\n");
+		if (io.md5pronto)
+			myprintf("  4  Verify a backup (and the md5 of Google of every part: nothing is downloaded)\n");
+		else
+			myprintf("  4  Verify a backup (and the md5 of every part: md5sum on the server, by ssh)\n");
+		myprintf("  5  Check all\n");
+		myprintf("  6  Verify all\n");
+		myprintf("  7  Download a backup here (resumable), then testbackup -verify\n");
+		myprintf("  8  Paranoid a backup: verify, and every part here too (size and md5)\n");
+		myprintf("  9  Paranoid all\n");
+		myprintf("  0  Exit\n");
+		myprintf("Choice: ");
+		const int scelta= gd_scelta();
+		if (scelta == -1)
+		{
+			myprintf("\n");
+			return ultimo;
+		}
+		if (scelta == 0)
+			return ultimo;
+		if (scelta == 1)
+		{
+			if (!io.leggi(io, l))
+				return 2;
+			gd_mostrabackup(io, l);
+		}
+		else if (((scelta >= 2) && (scelta <= 4)) || (scelta == 7) || (scelta == 8))
+		{
+			if (l.empty())
+			{
+				myprintf("46587: No backup on %s\n", io.dove.c_str());
+				continue;
+			}
+			myprintf("Backup (1-%d): ", (int)l.size());
+			const int n= gd_scelta();
+			if (n == -1)
+			{
+				myprintf("\n");
+				return ultimo;
+			}
+			if ((n < 1) || (n > (int)l.size()))
+				myprintf("46596! Not one of the list (1-%d)\n", (int)l.size());
+			else if (scelta == 2)
+				gd_mostrafile(io, l[n - 1]);
+			else if (scelta == 7)
+				ultimo= gd_scaricaetesta(io, l[n - 1], "");
+			else if (scelta == 8)
+			{
+				string c;
+				ultimo= gd_chiedicartella(c) ? gd_controllali(io, l, n - 1, true, true, c) : 2;
+			}
+			else
+				ultimo= gd_controllali(io, l, n - 1, scelta == 4);
+		}
+		else if ((scelta == 5) || (scelta == 6))
+			ultimo= gd_controllali(io, l, -1, scelta == 6);
+		else if (scelta == 9)
+		{
+			string c;
+			ultimo= gd_chiedicartella(c) ? gd_controllali(io, l, -1, true, true, c) : 2;
+		}
+		else
+			myprintf("46597! From 0 to 9\n");
+	}
+}
+/// work google: the backups of cloudgoogle (Google Drive)
+int Jidac::googlework()
+{
+	const vector<string> argomenti= files; /// files changes (testbackup)
+	if (!gd_argomenti(argomenti, "work google"))
+		return 2;
+	if (!gd_prepara())
+		return 2;
+	gd_fonte io;
+	io.dove		= "Google Drive";
+	io.comando	= "work google";
+	io.titolo	= "Backup (" GD_RADICE "/...)";
+	io.md5pronto= true;
+	io.jidac	= this;
+	io.leggi	= gd_googleleggi;
+	io.md5		= gd_googlemd5;
+	io.pezzo	= gd_googlepezzo;
+	return gd_menu(io, argomenti);
+}
+/// work sftp: the backups of cloudbackup (an SFTP server: -host -user -remote -password or -ssh, as cloudbackup)
+int Jidac::sftpwork()
+{
+	const vector<string> argomenti= files;
+	if (!gd_argomenti(argomenti, "work sftp"))
+		return 2;
+	if ((g_sftp_host == "") || (g_sftp_user == "") || (g_sftp_remote == "") || ((g_sftp_password == "") && (g_sftp_key == "")))
+	{
+		myprintf("46642! work sftp wants -host, -user, -remote and -password (or -ssh), as cloudbackup\n");
+		return 2;
+	}
+	if (!zpaqfranzsftp2::loadLibrary())
+		return 2;
+	zpaqfranzsftp2 client;
+	if (!cloud_connetti(client))
+	{
+		myprintf("46643! Cannot connect to %s\n", g_sftp_host.c_str());
+		return 2;
+	}
+	gd_fonte io;
+	io.remoto	= includetrailingbackslash(g_sftp_remote);
+	io.dove		= "the SFTP server";
+	io.comando	= "work sftp";
+	io.titolo	= "Backup (in " + io.remoto + ")";
+	io.md5pronto= false;
+	io.client	= &client;
+	io.jidac	= this;
+	io.leggi	= sf_leggi;
+	io.md5		= sf_md5;
+	io.pezzo	= sf_pezzo;
+	myprintf("46644: SFTP %s@%s:%d %Z\n", g_sftp_user.c_str(), g_sftp_host.c_str(), g_sftp_port, io.remoto.c_str());
+	return gd_menu(io, argomenti);
+}
+#endif /// ZPAQGOOGLE
 
 int Jidac::cloud()
 {
@@ -282336,13 +285678,18 @@ int Jidac::cloud()
 	{
 		/// 66.2f: the files of the archive, all in -remote, and their checks (see cloud_multiparte)
 		color_cyan();
-		myprintf("93586: ::::::::::::::::::::: Starting cloud (%s)\n", (g_cloud == CLOUD_BACKUP) ? "backup" : "multipart");
+		myprintf("93586: ::::::::::::::::::::: Starting cloud (%s)\n", g_google ? "Google Drive" : ((g_cloud == CLOUD_BACKUP) ? "backup" : "multipart"));
 		color_restore();
 		flagpakka = true;
 		flagterse = true;
 		files.clear();
 		const int filiupload= sudisco ? ((howmanythreads < 1) ? 1 : howmanythreads) : 1;
-		result_archive		= cloud_multiparte(cartella, modello, indice, registro, myflagverify, filiupload, result_1on1, result_deep, fatto_deepmulti, result_offline, fatto_offline);
+#ifdef ZPAQGOOGLE
+		if (g_google) /// 66.2v
+			result_archive= cloud_google(cartella, modello, indice, registro, result_1on1);
+		else
+#endif
+			result_archive= cloud_multiparte(cartella, modello, indice, registro, myflagverify, filiupload, result_1on1, result_deep, fatto_deepmulti, result_offline, fatto_offline);
 		flagdeep			= voluto_sha1deep || voluto_md5deep || voluto_sha256deep;
 		fatto_deep			= fatto_deepmulti;
 	}

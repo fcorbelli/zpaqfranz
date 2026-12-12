@@ -10,7 +10,9 @@ There are only two exceptions, in which the hosting service can see the IP addre
 This cannot be avoided when you download something from the Internet. Nothing is sent from your computer: not even the version of the program, nothing at all.
 
 And it is always something you ask for yourself: updating the program, or using a DLL that is not linked statically.
-zpaqfranz, by itself, **never** "phones home": it does so only when you ask it to.
+
+### zpaqfranz, by itself, **never** "phones home": it does so only when you ask it to.
+
 You can check what I say in the source.
 
 ## cloudgoogle and work google (Google Drive)

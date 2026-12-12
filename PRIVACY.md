@@ -16,6 +16,7 @@ And it is always something you ask for yourself: updating the program, or using 
 You can check what I say in the source.
 
 ## cloudgoogle and work google (Google Drive)
+Spiegone here https://github.com/fcorbelli/zpaqfranz/wiki/Google-backup
 
 - The files of your backups go **only** from your computer to **your** Google Drive, through Google's API. With `-key` (and/or `-franzen`) they are encrypted on your computer before they leave it. HIGHLY RECOMMENDED, ALWAYS!
 - zpaqfranz asks Google only for the permission `drive.file`: it can see, create and delete **only the files it made itself** on your Drive. It cannot see the rest of your Drive, your e-mail, your contacts or anything else.

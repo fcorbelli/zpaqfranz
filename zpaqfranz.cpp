@@ -116,8 +116,8 @@ OTHER DEALINGS IN THE SOFTWARE.
 #undef SFTP			 /// 65.20c: whatever the command line says (Fedora's spec gives -DSFTP)
 #endif // BUILD_FEDORA
 
-#define ZPAQ_VERSION "66.3e"
-#define ZPAQ_DATE "(2026-12-11)"
+#define ZPAQ_VERSION "66.4a"
+#define ZPAQ_DATE "(2026-12-12)"
 
 
 /*
@@ -90671,6 +90671,7 @@ std::string g_offline; /// 66.2f: cloud -offline X: the parts that are on the re
 bool		g_google= false;
 bool		flagdevice;		/// -device: the code for google.com/device, not the browser
 std::string g_googletoken;	/// -googletoken X: the file of the token of Google (default: in the profile of the user)
+std::string g_googleclient;	/// 66.4a: -googleclient X: the JSON of an OAuth client of the user (a Google Cloud project of the user)
 #endif ///NOSFTPEND
 #ifdef _WIN32
 bool flagfindzpaq;
@@ -172952,6 +172953,16 @@ static const franz_helpriga g_helprighetutte[]=
 	HTESTO(2061, "cloudgoogle", 'u', 0, "                    The first run asks for the authorization, once"),
 	HIT(2061, 0xCC29DE47, "                    Il primo giro chiede l'autorizzazione, una volta sola"),
 	HRU(2061, 0xCC29DE47, "                    Первый запуск запрашивает авторизацию, один раз"),
+	/// 66.4a: a Google Cloud project of the user
+	HTESTO(2067, "cloudgoogle", 'u', 0, "+ : -googleclient X The JSON of your OAuth client (a Desktop app of your Google"),
+	HIT(2067, 0x2FB88E2B, "+ : -googleclient X Il JSON del tuo client OAuth (Desktop app del tuo progetto"),
+	HRU(2067, 0x2FB88E2B, "+ : -googleclient X JSON вашего клиента OAuth (Desktop app вашего проекта"),
+	HTESTO(2068, "cloudgoogle", 'u', 0, "                    Cloud project), to authorize once: then it is in the token"),
+	HIT(2068, 0x03DF007C, "                    Google Cloud), per autorizzare una volta: poi e' nel token"),
+	HRU(2068, 0x03DF007C, "                    Google Cloud), для одной авторизации: потом он в токене"),
+	HTESTO(2069, "cloudgoogle", 'u', 0, "                    The backups go to My Drive/myzpaqfranz"),
+	HIT(2069, 0x76E32528, "                    I backup vanno in Il mio Drive/myzpaqfranz"),
+	HRU(2069, 0x76E32528, "                    Копии идут в Мой диск/myzpaqfranz"),
 	HINCLUDISENZA("cloudgoogle", 'u', "backup", 'u', "-backupxxh3|-backupzeta"), /// 66.3c: refused (46585)
 	HESEMPI("cloudgoogle", 'b'),
 	HE(2062, "cloudgoogle", "Encrypted backup in pieces, to Google Drive", "cloudgoogle u:\\bk.zpaq c:\\data -key -test -verify"),
@@ -183308,6 +183319,7 @@ int Jidac::loadparameters(int argc, const char** argv)
 		else if (cli_onlystring	(opt,"-offline",			"",				g_offline,		argc,argv,&i,					NULL)); /// 66.2f: cloud of a multipart with -index
 #ifdef ZPAQGOOGLE
 		else if (cli_onlystring	(opt,"-googletoken",		"",				g_googletoken,	argc,argv,&i,					NULL)); /// 66.2v: cloudgoogle
+		else if (cli_onlystring	(opt,"-googleclient",		"",				g_googleclient,	argc,argv,&i,					NULL)); /// 66.4a: cloudgoogle, a project of the user
 #endif
 #endif // corresponds to #ifdef (#ifdef SFTP)
 #endif ///NOSFTPEND
@@ -282087,10 +282099,14 @@ int Jidac::cloud_controlli(bool i_multi, const string &i_indice)
 	the registry. Google computes the md5 of every file it has: every part is checked whole, nothing downloaded.
 	Access: OAuth, the permission drive.file only (zpaqfranz sees the files it made, nothing else). The clients are
 	the ones of my project "zpaqfranz" (a desktop app: the browser and 127.0.0.1; a TV app: google.com/device), the
-	token is a file of the user (-googletoken), sent to nobody but Google
+	token is a file of the user (-googletoken), sent to nobody but Google.
+	66.4a: or a client of a project of the user (-googleclient: the JSON of a Desktop app, as the console gives it),
+	once, at the authorization: then it is in the token (client=own), and every run of that token uses it. Root
+	myzpaqfranz (drive.file: that project sees nothing of the files of mine, nor mine of its own)
 */
 #ifdef ZPAQGOOGLE
 #define GD_RADICE "zpaqfranz"
+#define GD_RADICESUA "myzpaqfranz" /// 66.4a: the root of a client of the user
 #define GD_PEZZO ((int64_t)8 << 20) /// a multiple of 256 KB, as Google wants
 #define GD_API "https://www.googleapis.com/drive/v3"
 #define GD_UP "https://www.googleapis.com/upload/drive/v3"
@@ -282113,7 +282129,13 @@ static string gd_svela(const char *i_s)
 	return r;
 }
 
-static string  g_gd_tipo;		/// the client of the token: "desktop" or "device"
+static string  g_gd_tipo;		/// the client of the token: "desktop" or "device" (mine), 66.4a "own" (of the user)
+static string  g_gd_id;			/// 66.4a: that client, its id and secret (mine: from the four above)
+static string  g_gd_segreto;
+static string  g_gd_progetto;	/// 66.4a: the Google Cloud project of a client of the user
+static bool	   g_gd_suo= false; /// 66.4a: a client of the user (-googleclient, or client=own in the token)
+static bool	   g_gd_inattesa= false; /// 66.4a: new=1 in the token: authorized by work google, no cloudgoogle after it
+static bool	   g_gd_scrivinuovo= false; /// 66.4a: the token to write has new=1 (work google)
 static string  g_gd_rinnovo;	/// the refresh token
 static string  g_gd_accesso;	/// the access token (one hour)
 static int64_t g_gd_scade= 0;	/// when it ends (time())
@@ -282659,12 +282681,78 @@ static bool gd_modulo(const string &i_url, const string &i_corpo, std::map<strin
 }
 
 /// ---------------------------------------- the token ----------------------------------------
+/// 66.4a: the client is chosen once (gd_prepara), and the same one goes to the authorization, the code and the
+/// refresh. It was the four constants, read in each of them: a client of the user would authorize with one and
+/// refresh with another
 static string gd_cliente(bool i_segreto)
 {
-	const bool device= (g_gd_tipo == "device");
-	if (i_segreto)
-		return gd_svela(device ? GD_DEVICE_SEGRETO : GD_DESKTOP_SEGRETO);
-	return gd_svela(device ? GD_DEVICE_ID : GD_DESKTOP_ID);
+	return i_segreto ? g_gd_segreto : g_gd_id;
+}
+/// 66.4a: one of mine, by its kind
+static void gd_clientemio(const string &i_tipo)
+{
+	const bool device= (i_tipo == "device");
+	g_gd_tipo		 = device ? "device" : "desktop";
+	g_gd_suo		 = false;
+	g_gd_progetto	 = "";
+	g_gd_id			 = gd_svela(device ? GD_DEVICE_ID : GD_DESKTOP_ID);
+	g_gd_segreto	 = gd_svela(device ? GD_DEVICE_SEGRETO : GD_DESKTOP_SEGRETO);
+}
+/// 66.4a: My Drive/zpaqfranz, or My Drive/myzpaqfranz with a client of the user
+static const char *gd_nomeradice()
+{
+	return g_gd_suo ? GD_RADICESUA : GD_RADICE;
+}
+/// 66.4a: -googleclient, the JSON of a client of the user as the console gives it (Google Auth Platform, Clients,
+/// Create client, Desktop app, Download JSON): {"installed":{"client_id":...,"project_id":...,"client_secret":...}}.
+/// The whole file must be JSON (nothing after it), the client one of an installed app, of Google
+static bool gd_leggiclient(const string &i_file, string &o_id, string &o_segreto, string &o_progetto)
+{
+	o_id	  = "";
+	o_segreto = "";
+	o_progetto= "";
+	FILE *f	  = freadopen(i_file.c_str());
+	if (f == NULL)
+	{
+		myprintf("46671! -googleclient: cannot read %Z\n", i_file.c_str());
+		return false;
+	}
+	string testo;
+	char   pezzo[4096];
+	size_t letti;
+	while (((letti= fread(pezzo, 1, sizeof(pezzo), f)) > 0) && (testo.size() <= 65536))
+		testo.append(pezzo, letti);
+	fclose(f);
+	if ((testo.size() >= 3) && ((unsigned char)testo[0] == 0xEF) && ((unsigned char)testo[1] == 0xBB) && ((unsigned char)testo[2] == 0xBF))
+		testo.erase(0, 3); /// the BOM of an editor
+	std::map<string, string> j;
+	size_t					 i	= 0;
+	bool					 buono= (testo.size() <= 65536) && gd_jvalore(testo, i, "", j);
+	if (buono)
+	{
+		gd_jspazi(testo, i);
+		buono= (i == testo.size());
+	}
+	if (!buono)
+	{
+		myprintf("46672! -googleclient: %Z is not the JSON of a client of Google (the file of Download JSON)\n", i_file.c_str());
+		return false;
+	}
+	if ((gd_campo(j, "web.client_id") != "") || (gd_campo(j, "type") != ""))
+	{
+		myprintf("46673! -googleclient: %Z is not a client of type Desktop app (a Web application? a service account?)\n", i_file.c_str());
+		return false;
+	}
+	o_id	  = gd_campo(j, "installed.client_id");
+	o_segreto = gd_campo(j, "installed.client_secret");
+	o_progetto= gd_campo(j, "installed.project_id");
+	const string coda= ".apps.googleusercontent.com";
+	if ((o_id.size() <= coda.size()) || (o_id.substr(o_id.size() - coda.size()) != coda) || (o_segreto == ""))
+	{
+		myprintf("46673! -googleclient: %Z is not a client of type Desktop app (no installed, client_id, client_secret)\n", i_file.c_str());
+		return false;
+	}
+	return true;
 }
 static string gd_filetoken()
 {
@@ -282681,15 +282769,25 @@ static string gd_filetoken()
 #endif
 	return "";
 }
+/// 66.4a: the client too. Mine: client=desktop|device (the four constants). Of the user: client=own, with project,
+/// id and secret (a token v2: 66.3e and before find there no client of theirs, so "no token", never another client)
 static bool gd_leggitoken()
 {
-	g_gd_tipo	= "";
-	g_gd_rinnovo= "";
-	g_gd_vecchio= "";
-	FILE *f		= freadopen(g_gd_file.c_str());
+	g_gd_tipo	 = "";
+	g_gd_rinnovo = "";
+	g_gd_vecchio = "";
+	g_gd_inattesa= false;
+	g_gd_suo	 = false;
+	g_gd_id		 = "";
+	g_gd_segreto = "";
+	g_gd_progetto= "";
+	FILE *f		 = freadopen(g_gd_file.c_str());
 	if (f == NULL)
 		return false;
-	char riga[4096];
+	string id;
+	string segreto;
+	string progetto;
+	char   riga[4096];
 	while (fgets(riga, sizeof(riga), f))
 	{
 		string r= riga;
@@ -282701,16 +282799,42 @@ static bool gd_leggitoken()
 			g_gd_rinnovo= r.substr(8);
 		else if (r.compare(0, 8, "account=") == 0)
 			g_gd_vecchio= r.substr(8); /// read also when the token is no good: the account to authorize again
+		else if (r.compare(0, 8, "project=") == 0)
+			progetto= r.substr(8);
+		else if (r.compare(0, 3, "id=") == 0)
+			id= r.substr(3);
+		else if (r.compare(0, 7, "secret=") == 0)
+			segreto= r.substr(7);
+		else if (r == "new=1")
+			g_gd_inattesa= true;
 	}
 	fclose(f);
-	return (g_gd_rinnovo != "") && ((g_gd_tipo == "desktop") || (g_gd_tipo == "device"));
+	if (g_gd_tipo == "own")
+	{
+		g_gd_suo	 = true; /// also when it is no good: never one of mine in its place (gd_prepara)
+		g_gd_id		 = id;
+		g_gd_segreto = segreto;
+		g_gd_progetto= progetto;
+		return (g_gd_rinnovo != "") && (id != "") && (segreto != "");
+	}
+	if ((g_gd_tipo != "desktop") && (g_gd_tipo != "device"))
+		return false;
+	gd_clientemio(g_gd_tipo);
+	return g_gd_rinnovo != "";
 }
-/// readable by the user only, on *nix (it opens the Drive of the user, the files of zpaqfranz)
+/// readable by the user only, on *nix (it opens the Drive of the user, the files of zpaqfranz).
+/// 66.4a: into a new file beside it, then over the old one: a write that fails (disk full) leaves the old file as it
+/// was. It was opened with O_TRUNC, the old one gone before the new one was there
 static bool gd_scrivifiletoken(const string &i_contenuto)
 {
+	unsigned char caso[4];
+	libzpaq::random((char *)caso, sizeof(caso));
+	char sigla[16];
+	snprintf(sigla, sizeof(sigla), ".%02x%02x%02x%02x", caso[0], caso[1], caso[2], caso[3]);
+	const string nuovo= g_gd_file + sigla + ".tmp"; /// of this run only (two at the same moment)
 #ifdef _WIN32
 	makepath(g_gd_file);
-	FILE *f= _wfopen(utow(g_gd_file.c_str()).c_str(), L"wb");
+	FILE *f= _wfopen(utow(nuovo.c_str()).c_str(), L"wb");
 #else
 	/// 66.2z4: 700 only to the folder made now (~/.zpaqfranz the first time), never to one that was there:
 	/// -googletoken /backup/google.token, and the folder of the backups was closed to every other user and service
@@ -282720,7 +282844,7 @@ static bool gd_scrivifiletoken(const string &i_contenuto)
 	makepath(g_gd_file);
 	if (nuova)
 		chmod(cartella.c_str(), 0700);
-	const int fd= open(g_gd_file.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	const int fd= open(nuovo.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600); /// 600 from the start, so after the rename
 	FILE	 *f = (fd < 0) ? NULL : fdopen(fd, "wb");
 #endif
 	if (f == NULL)
@@ -282728,18 +282852,36 @@ static bool gd_scrivifiletoken(const string &i_contenuto)
 		myprintf("46531! Cannot write the token of Google in %Z\n", g_gd_file.c_str());
 		return false;
 	}
-	const bool scritto= (fwrite(i_contenuto.data(), 1, i_contenuto.size(), f) == i_contenuto.size());
-	const bool buono  = (fclose(f) == 0) && scritto;
+	bool buono= (fwrite(i_contenuto.data(), 1, i_contenuto.size(), f) == i_contenuto.size());
+	buono	  = (fflush(f) == 0) && buono;
 #ifndef _WIN32
-	chmod(g_gd_file.c_str(), 0600); /// it was there, with other rights
+	buono= (fsync(fileno(f)) == 0) && buono;
+#endif
+	buono= (fclose(f) == 0) && buono;
+#ifdef _WIN32
+	buono= buono && (MoveFileExW(utow(nuovo.c_str()).c_str(), utow(g_gd_file.c_str()).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0);
+	if (!buono)
+		_wremove(utow(nuovo.c_str()).c_str());
+#else
+	buono= buono && (rename(nuovo.c_str(), g_gd_file.c_str()) == 0);
+	if (!buono)
+		unlink(nuovo.c_str());
 #endif
 	if (!buono)
-		myprintf("46531! Cannot write the token of Google in %Z\n", g_gd_file.c_str());
+		myprintf("46531! Cannot write the token of Google in %Z (the file there, if any, as it was)\n", g_gd_file.c_str());
 	return buono;
 }
 static bool gd_scrivitoken(const string &i_account)
 {
-	if (!gd_scrivifiletoken("$zpaqfranz google token|1\nclient=" + g_gd_tipo + "\nrefresh=" + g_gd_rinnovo + "\naccount=" + i_account + "\n"))
+	string t;
+	if (g_gd_suo) /// 66.4a: the client of the user, in the token
+		t= "$zpaqfranz google token|2\nclient=own\nproject=" + g_gd_progetto + "\nid=" + g_gd_id + "\nsecret=" + g_gd_segreto + "\n";
+	else
+		t= "$zpaqfranz google token|1\nclient=" + g_gd_tipo + "\n";
+	t+= "refresh=" + g_gd_rinnovo + "\naccount=" + i_account + "\n";
+	if (g_gd_scrivinuovo) /// 66.4a: by work google: the first cloudgoogle asks as just authorized (gd_confermatutto)
+		t+= "new=1\n";
+	if (!gd_scrivifiletoken(t))
 		return false;
 	myprintf("46532: The token of Google is in %Z (who has it opens the files of zpaqfranz on that Drive)\n", g_gd_file.c_str());
 	return true;
@@ -282773,6 +282915,9 @@ static int gd_rinnova()
 	if ((r.rc == 0) && (gd_campo(j, "error") == "invalid_grant"))
 		return 1;
 	myprintf("46533! Google: no access token (%s)\n", gd_errore(r).c_str());
+	const string e= gd_campo(j, "error");
+	if (g_gd_suo && (r.rc == 0) && ((e == "invalid_client") || (e == "deleted_client") || (e == "unauthorized_client")))
+		myprintf("46674! The client of the token (project %s) was deleted, or its secret changed: -googleclient with its new JSON (another client: a new token)\n", g_gd_progetto.c_str());
 	return 2;
 }
 static string gd_accesso()
@@ -282895,7 +283040,8 @@ static bool gd_prendirisposta(const std::map<string, string> &i_j)
 /// the browser of this computer: Google sends it back to 127.0.0.1 (a port of the moment), with PKCE
 static bool gd_autorizzadesktop()
 {
-	g_gd_tipo= "desktop";
+	if (!g_gd_suo) /// 66.4a: a client of the user (gd_autorizza), or my desktop one
+		gd_clientemio("desktop");
 	unsigned char caso[48];
 	libzpaq::random((char *)caso, sizeof(caso));
 	const string	verificatore= gd_base64url(caso, sizeof(caso));
@@ -282932,14 +283078,16 @@ static bool gd_autorizzadesktop()
 	}
 	const unsigned char *p= (const unsigned char *)&a.sin_port;
 	const string		 rinvio= "http://127.0.0.1:" + gd_numero(p[0] * 256 + p[1]);
-	const string		 url	= "https://accounts.google.com/o/oauth2/v2/auth?client_id=" + gd_url(gd_svela(GD_DESKTOP_ID)) + "&redirect_uri=" + gd_url(rinvio) +
+	const string		 url	= "https://accounts.google.com/o/oauth2/v2/auth?client_id=" + gd_url(gd_cliente(false)) + "&redirect_uri=" + gd_url(rinvio) +
 						  "&response_type=code&scope=" + gd_url(GD_SCOPE) + "&code_challenge=" + sfida + "&code_challenge_method=S256&state=" + stato +
 						  "&access_type=offline&prompt=consent";
 	color_cyan();
 	myprintf("46535: Google Drive: authorize zpaqfranz in the browser (it opens now). If it does not, open this:\n");
 	color_restore();
 	myprintf("%s\n", url.c_str());
-	myprintf("46536: Waiting for the answer of Google, 5 minutes (no browser here? -device)\n");
+	if (g_gd_suo) /// 66.4a
+		myprintf("46675: Your client, of the project %s. An error of Google in the browser (redirect_uri_mismatch, invalid_client)? Not a client of type Desktop app\n", g_gd_progetto.c_str());
+	myprintf("46536: Waiting for the answer of Google, 5 minutes%s\n", g_gd_suo ? "" : " (no browser here? -device)");
 	gd_apri(url);
 	string		  codice;
 	string		  errore;
@@ -283011,7 +283159,7 @@ static bool gd_autorizzadesktop()
 	}
 	std::map<string, string> j;
 	gd_risposta				 r;
-	const string			 corpo= "code=" + gd_url(codice) + "&client_id=" + gd_url(gd_svela(GD_DESKTOP_ID)) + "&client_secret=" + gd_url(gd_svela(GD_DESKTOP_SEGRETO)) +
+	const string			 corpo= "code=" + gd_url(codice) + "&client_id=" + gd_url(gd_cliente(false)) + "&client_secret=" + gd_url(gd_cliente(true)) +
 						"&code_verifier=" + verificatore + "&grant_type=authorization_code&redirect_uri=" + gd_url(rinvio);
 	if ((!gd_modulo(GD_TOKEN, corpo, j, r)) || (!gd_prendirisposta(j)))
 	{
@@ -283023,10 +283171,10 @@ static bool gd_autorizzadesktop()
 /// no browser here: a code to type on google.com/device, from any device (a phone too)
 static bool gd_autorizzadevice()
 {
-	g_gd_tipo= "device";
+	gd_clientemio("device"); /// 66.4a: never one of the user (desktop only)
 	std::map<string, string> j;
 	gd_risposta				 r;
-	if ((!gd_modulo("https://oauth2.googleapis.com/device/code", "client_id=" + gd_url(gd_svela(GD_DEVICE_ID)) + "&scope=" + gd_url(GD_SCOPE), j, r)) || (gd_campo(j, "device_code") == ""))
+	if ((!gd_modulo("https://oauth2.googleapis.com/device/code", "client_id=" + gd_url(gd_cliente(false)) + "&scope=" + gd_url(GD_SCOPE), j, r)) || (gd_campo(j, "device_code") == ""))
 	{
 		myprintf("46539! Google gives no code for google.com/device (%s)\n", gd_errore(r).c_str());
 		return false;
@@ -283042,7 +283190,7 @@ static bool gd_autorizzadevice()
 	myprintf("46541: and type the code  %s\n", gd_campo(j, "user_code").c_str());
 	color_restore();
 	myprintf("46542: Waiting, %d minutes\n", (int)(durata / 60));
-	const string  corpo= "client_id=" + gd_url(gd_svela(GD_DEVICE_ID)) + "&client_secret=" + gd_url(gd_svela(GD_DEVICE_SEGRETO)) + "&device_code=" + gd_url(gd_campo(j, "device_code")) +
+	const string  corpo= "client_id=" + gd_url(gd_cliente(false)) + "&client_secret=" + gd_url(gd_cliente(true)) + "&device_code=" + gd_url(gd_campo(j, "device_code")) +
 						"&grant_type=" + gd_url("urn:ietf:params:oauth:grant-type:device_code");
 	const int64_t fine = (int64_t)time(NULL) + durata;
 	while ((int64_t)time(NULL) < fine)
@@ -283157,12 +283305,12 @@ static bool gd_creacartella(const string &i_nome, const string &i_padre, string 
 static bool gd_radice(string &o_id, bool i_crea= true) /// i_crea false (work google): none is none
 {
 	vector<gd_file> l;
-	if (!gd_elenca("name = " + gd_qtesto(GD_RADICE) + " and 'root' in parents and mimeType = '" GD_CARTELLA "' and trashed = false", l))
+	if (!gd_elenca("name = " + gd_qtesto(gd_nomeradice()) + " and 'root' in parents and mimeType = '" GD_CARTELLA "' and trashed = false", l))
 		return false;
 	if (l.size() > 1)
 	{
 		color_yellow();
-		myprintf("46547$ %s folders " GD_RADICE " in My Drive (made by zpaqfranz): I use the oldest\n", migliaia(l.size()));
+		myprintf("46547$ %s folders %s in My Drive (made by zpaqfranz): I use the oldest\n", migliaia(l.size()), gd_nomeradice());
 		color_restore();
 	}
 	if (!l.empty())
@@ -283175,7 +283323,7 @@ static bool gd_radice(string &o_id, bool i_crea= true) /// i_crea false (work go
 		o_id= "";
 		return true;
 	}
-	return gd_creacartella(GD_RADICE, "root", o_id);
+	return gd_creacartella(gd_nomeradice(), "root", o_id);
 }
 /// 66.2z1: the folder of a backup is <date>_<base>_<code>_<shard>, say 2026_12_10__19_26_15_copia_foto_gByXkw_001.
 /// The date first (Drive sorts by name: by date), the code (another backup with the same name, from another
@@ -283468,17 +283616,34 @@ static bool gd_confermatutto(int i_parti, int64_t i_dacaricare)
 	color_restore();
 	if (getcaptcha(g_gd_account, "All of this backup to the Google Drive of " + g_gd_account))
 		return true;
-	myprintf("46654! Nothing uploaded, the token not saved: run again and authorize the Google account of this backup\n");
+	if (g_gd_inattesa) /// 66.4a: the token of work google, as it was (new=1): the next run asks again
+		myprintf("46676! Nothing uploaded: the token of %Z (from work google) asks again at the next run. Wrong account? Delete it, authorize the right one\n", g_gd_file.c_str());
+	else
+		myprintf("46654! Nothing uploaded, the token not saved: run again and authorize the Google account of this backup\n");
 	return false;
+}
+/// 66.4a: a new authorization, with the client of gd_prepara. One of the user: the browser of this computer only (a
+/// client of type Desktop app). On a NAS, by ssh: authorize on a PC, then copy the token (the refresh goes anywhere)
+static bool gd_autorizza()
+{
+	if (!g_gd_suo)
+		return gd_senzabrowser() ? gd_autorizzadevice() : gd_autorizzadesktop();
+	if (gd_senzabrowser())
+	{
+		myprintf("46677! Your client (project %s): the authorization is in the browser of this computer (no -device, no ssh). Authorize on a PC, then copy the token\n", g_gd_progetto.c_str());
+		return false;
+	}
+	return gd_autorizzadesktop();
 }
 /// the token (from its file, or authorized now) and the account, with its space. i_dacaricare: see gd_confermaaccount.
 /// i_subito: the token authorized now into its file at once (work google); false: by the caller (gd_tienitoken)
 static bool gd_prepara(int64_t i_dacaricare= -1, bool i_subito= true)
 {
-	g_gd_nuovo	   = false;
-	g_gd_avvisato  = false;
-	g_gd_dascrivere= false;
-	g_gd_account   = "";
+	g_gd_nuovo		= false;
+	g_gd_avvisato	= false;
+	g_gd_dascrivere = false;
+	g_gd_scrivinuovo= false;
+	g_gd_account	= "";
 	if (!zpaqfranzsftp2::loadLibrary())
 		return false;
 	g_gd_file= gd_filetoken();
@@ -283487,11 +283652,40 @@ static bool gd_prepara(int64_t i_dacaricare= -1, bool i_subito= true)
 		myprintf("46556! No place for the token of Google (no APPDATA, no HOME): -googletoken file\n");
 		return false;
 	}
-	bool nuovo= false;
-	if (!gd_leggitoken())
+	bool	   nuovo	= false;
+	bool	   riscrivi= false;
+	const bool c_e		= gd_leggitoken();
+	/// 66.4a: the client. The one of the token (scripts as they are); -googleclient only to authorize (no token), or
+	/// the same client (a new secret: into the token); never one of mine in place of one of the user, and the reverse
+	if (g_googleclient != "")
+	{
+		string id;
+		string segreto;
+		string progetto;
+		if (!gd_leggiclient(g_googleclient, id, segreto, progetto))
+			return false;
+		if (c_e && ((!g_gd_suo) || (g_gd_id != id)))
+		{
+			const string chi= g_gd_suo ? "of the project " + g_gd_progetto : string("of the client of zpaqfranz");
+			myprintf("46678! The token %Z is %s, not of %Z: rename it (or -googletoken another file), then authorize\n", g_gd_file.c_str(), chi.c_str(), g_googleclient.c_str());
+			return false;
+		}
+		riscrivi	 = c_e && (g_gd_segreto != segreto);
+		g_gd_tipo	 = "own";
+		g_gd_suo	 = true;
+		g_gd_id		 = id;
+		g_gd_segreto = segreto;
+		g_gd_progetto= progetto;
+	}
+	else if ((!c_e) && g_gd_suo)
+	{
+		myprintf("46679! The token %Z is of your client (project %s), and cannot be used: -googleclient with its JSON, to authorize again\n", g_gd_file.c_str(), g_gd_progetto.c_str());
+		return false;
+	}
+	if (!c_e)
 	{
 		myprintf("46557: No token of Google in %Z: zpaqfranz must be authorized (once)\n", g_gd_file.c_str());
-		if (!(gd_senzabrowser() ? gd_autorizzadevice() : gd_autorizzadesktop()))
+		if (!gd_autorizza())
 			return false;
 		nuovo= true;
 	}
@@ -283503,7 +283697,7 @@ static bool gd_prepara(int64_t i_dacaricare= -1, bool i_subito= true)
 			color_yellow();
 			myprintf("46558$ Google said no to the token of %Z (revoked from the account, or not used for months): authorize again\n", g_gd_file.c_str());
 			color_restore();
-			if (!(gd_senzabrowser() ? gd_autorizzadevice() : gd_autorizzadesktop()))
+			if (!gd_autorizza())
 				return false;
 			nuovo= true;
 		}
@@ -283523,15 +283717,21 @@ static bool gd_prepara(int64_t i_dacaricare= -1, bool i_subito= true)
 	g_gd_libero			 = ((limite > 0) && (usato >= 0)) ? limite - usato : -1;
 	if (nuovo && (!gd_confermaaccount(account, i_dacaricare)))
 		return false;
-	g_gd_nuovo	   = nuovo;
+	/// 66.4a: new=1 (work google authorized it, no cloudgoogle after it) is as authorized now for gd_confermatutto. It
+	/// was not: work google wrote the token at once, and the next cloudgoogle, with a token "of before", uploaded ALL
+	/// of a backup to a Drive without its parts (the wrong account, chosen in the menu) without a question
+	g_gd_nuovo	   = nuovo || g_gd_inattesa;
 	g_gd_account   = account;
-	g_gd_dascrivere= nuovo;
+	g_gd_dascrivere= nuovo || riscrivi || ((!i_subito) && g_gd_inattesa);
+	/// work google: new=1 (authorized now, or it was); cloudgoogle writes it without (its Drive the right one)
+	g_gd_scrivinuovo= i_subito && (nuovo || g_gd_inattesa);
 	if (i_subito && (!gd_tienitoken()))
 		return false;
+	const string progetto= g_gd_suo ? " (project " + g_gd_progetto + ")" : string(""); /// 66.4a: which client
 	if (g_gd_libero >= 0)
-		myprintf("46560: Google Drive of %s: %s free of %s\n", account.c_str(), tohuman(g_gd_libero), tohuman2(limite));
+		myprintf("46560: Google Drive of %s%s: %s free of %s\n", account.c_str(), progetto.c_str(), tohuman(g_gd_libero), tohuman2(limite));
 	else
-		myprintf("46560: Google Drive of %s\n", account.c_str());
+		myprintf("46560: Google Drive of %s%s\n", account.c_str(), progetto.c_str());
 	return true;
 }
 /// the order of the upload: the parts (by number), the index, the registry last (on the Drive it says what is there)
@@ -283687,10 +283887,10 @@ int Jidac::cloud_google(const string &i_cartella, const string &i_modello, const
 		nomecartella= gd_nuovonome(base);
 		if (!gd_creacartella(nomecartella, radice, idcartella))
 			return 2;
-		myprintf("46564: New folder on Google Drive: " GD_RADICE "/%Z\n", nomecartella.c_str());
+		myprintf("46564: New folder on Google Drive: %s/%Z\n", gd_nomeradice(), nomecartella.c_str());
 	}
 	else
-		myprintf("46565: Folder on Google Drive: " GD_RADICE "/%Z\n", nomecartella.c_str());
+		myprintf("46565: Folder on Google Drive: %s/%Z\n", gd_nomeradice(), nomecartella.c_str());
 
 	std::map<string, gd_file> remoti;
 	for (size_t i= 0; i < dentro.size(); i++)
@@ -285255,7 +285455,7 @@ int Jidac::googlework()
 	gd_fonte io;
 	io.dove		= "Google Drive";
 	io.comando	= "work google";
-	io.titolo	= "Backup (" GD_RADICE "/...)";
+	io.titolo	= string("Backup (") + gd_nomeradice() + "/...)";
 	io.md5pronto= true;
 	io.jidac	= this;
 	io.leggi	= gd_googleleggi;

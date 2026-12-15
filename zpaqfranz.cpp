@@ -116,8 +116,8 @@ OTHER DEALINGS IN THE SOFTWARE.
 #undef SFTP			 /// 65.20c: whatever the command line says (Fedora's spec gives -DSFTP)
 #endif // BUILD_FEDORA
 
-#define ZPAQ_VERSION "66.4a"
-#define ZPAQ_DATE "(2026-12-12)"
+#define ZPAQ_VERSION "66.5f"
+#define ZPAQ_DATE "(2026-12-15)"
 
 
 /*
@@ -115217,6 +115217,18 @@ bool iszpaq(const string& i_filename)
 {
 	return isextension(i_filename.c_str(), ".zpaq");
 }
+#ifdef ZPAQMOUNT
+/// 66.5d: the archive of mount: x.zpaq, x_??.zpaq, or the name of its franzen file (x.zpaq.franzen: the archive opens
+/// it by itself from x.zpaq, the .zpaq was put after it); without .zpaq, it is put
+inline string mount_nomearchivio(string i_nome)
+{
+	if ((i_nome.size() > 13) && isextension(i_nome.c_str(), ".franzen") && iszpaq(i_nome.substr(0, i_nome.size() - 8)))
+		i_nome= i_nome.substr(0, i_nome.size() - 8);
+	if (!iszpaq(i_nome))
+		i_nome+= ".zpaq";
+	return i_nome;
+}
+#endif
 #ifdef _WIN32
 bool isexe(const string i_filename)
 {
@@ -161932,7 +161944,7 @@ class Jidac
 	int append();					   // anti-ramsomware (slow)
 	int multisomething();			   // extract/test with "*"
 	int setpassword();				   // set or change password
-	int setpassword_franzen();		   // 65.13n: -franzen2
+	int makebackup();				   // 66.5b: an archive becomes a backup
 	int checkpassword();			   // check if password is OK
 	int extractw();					   // chunked-extract, return 1 if error else 0
 	int extractwnomi();				   /// 65.16i
@@ -172391,18 +172403,18 @@ static const franz_helpriga g_helprighetutte[]=
 	HRU(217, 0xCF8DCDA8, "Быстрая проверка пароля FRANZEN"),
 #endif
 #ifdef ZPAQFULL /// NOSFTPSTART
-	HU(218, "work", "vss", "franzVSS manager"),
-	HIT(218, 0xEFACA8CF, "Gestore di franzVSS"),
-	HRU(218, 0xEFACA8CF, "Менеджер franzVSS"),
+	HU(218, "work", "vss", "VSS manager: the snapshots of Windows, a menu by numbers (admin)"),
+	HIT(218, 0xEB2A9867, "VSS manager: gli snapshot di Windows, menu a numeri (admin)"),
+	HRU(218, 0xEB2A9867, "VSS manager: снимки Windows, меню по номерам (admin)"),
 #endif /// NOSFTPEND
 #ifdef ZPAQFULL /// NOSFTPSTART
 #ifdef ZPAQGOOGLE
-	HU(2065, "work", "google [check|verify|paranoid all|n|name] [paranoid all|n|name folder] [download n|name [folder]]", "cloudgoogle: the backups on Google Drive (a menu; nothing changes there)|  check: every part of the registry there; verify: its md5 too|  paranoid: verify, and every part here too (where the backup|  wrote it, or in [folder]): size and md5 against the registry|  download: a backup here (resumable), then testbackup -verify"),
-	HIT(2065, 0xE5ACDCEF, "cloudgoogle: i backup su Google Drive (un menu; li' non cambia nulla)|  check: ogni parte del registro c'e'; verify: anche il suo md5|  paranoid: verify, e anche ogni parte qui (dove l'ha scritta il|  backup, o in [cartella]): dimensione e md5 contro il registro|  download: un backup qui (riprendibile), poi testbackup -verify"),
-	HRU(2065, 0xE5ACDCEF, "cloudgoogle: копии на Google Drive (меню; там ничего не меняется)|  check: все части реестра на месте; verify: и их md5|  paranoid: verify, и ещё каждая часть здесь (где её записал|  backup, или в [папке]): размер и md5 по реестру|  download: копия сюда (с докачкой), затем testbackup -verify"),
-	HU(2066, "work", "sftp [check|verify|paranoid all|n|name] [paranoid all|n|name folder] [download n|name [folder]]", "cloudbackup: the backups on an SFTP server, as work google|  -host -user -remote -password (or -ssh); verify: md5sum by ssh"),
-	HIT(2066, 0x3EB7B8AB, "cloudbackup: i backup su un server SFTP, come work google|  -host -user -remote -password (o -ssh); verify: md5sum via ssh"),
-	HRU(2066, 0x3EB7B8AB, "cloudbackup: копии на сервере SFTP, как work google|  -host -user -remote -password (или -ssh); verify: md5sum (ssh)"),
+	HU(2065, "work", "google [check|verify|paranoid all|n|name] [paranoid all|n|name folder] [download n|name [folder]]", "Google manager: the backups of cloudgoogle (a menu; nothing changes)|  check: every part of the registry there; verify: its md5 too|  paranoid: verify, and every part here too (where the backup|  wrote it, or in [folder]): size and md5 against the registry|  download: a backup here (resumable), then testbackup -verify"),
+	HIT(2065, 0x32E8AF52, "Google manager: i backup di cloudgoogle (un menu; non cambia nulla)|  check: ogni parte del registro c'e'; verify: anche il suo md5|  paranoid: verify, e anche ogni parte qui (dove l'ha scritta il|  backup, o in [cartella]): dimensione e md5 contro il registro|  download: un backup qui (riprendibile), poi testbackup -verify"),
+	HRU(2065, 0x32E8AF52, "Google manager: копии cloudgoogle (меню; ничего не меняется)|  check: все части реестра на месте; verify: и их md5|  paranoid: verify, и ещё каждая часть здесь (где её записал|  backup, или в [папке]): размер и md5 по реестру|  download: копия сюда (с докачкой), затем testbackup -verify"),
+	HU(2066, "work", "sftp [check|verify|paranoid all|n|name] [paranoid all|n|name folder] [download n|name [folder]]", "SFTP manager: the backups of cloudbackup, as work google|  -host -user -remote -password (or -ssh); verify: md5sum by ssh"),
+	HIT(2066, 0x001511FC, "SFTP manager: i backup di cloudbackup, come work google|  -host -user -remote -password (o -ssh); verify: md5sum via ssh"),
+	HRU(2066, 0x001511FC, "SFTP manager: копии cloudbackup, как work google|  -host -user -remote -password (или -ssh); verify: md5sum (ssh)"),
 #endif
 #endif /// NOSFTPEND
 	HU(219, "work", "compare2", "Compare substrings from 2 files (the last row with the pattern)"),
@@ -172433,9 +172445,9 @@ static const franz_helpriga g_helprighetutte[]=
 	HU(1877, "work", "prox user ID [name]", "Text for the console of Proxmox: a user and a token that can|only start the guest ID. It prints the line for the client"),
 	HIT(1877, 0xA7FCE3C8, "Testo per la console di Proxmox: un utente e un token che|possono solo avviare l'ospite ID. Stampa la riga|per il client"),
 	HRU(1877, 0xA7FCE3C8, "Текст для консоли Proxmox: пользователь и токен, которые|могут только запускать гостя ID. Печатает строку для клиента"),
-	HU(1880, "work", "proxmox H [U [P [F]]]", "A small manager of a Proxmox of the LAN, a menu by numbers:|guests and their disks, storages (as df -h), start halt stop,|users, a start-only user with its token, backup check.|Host, user (root), password (asked), SHA-256 of the certificate"),
-	HIT(1880, 0x44D9CF31, "Piccolo manager di un Proxmox in rete locale, menu a numeri:|ospiti e dischi, storage (come df -h), avvio halt stop,|utenti, utente di sola accensione col token, controllo|backup. Host, utente (root), password (chiesta), SHA-256"),
-	HRU(1880, 0x44D9CF31, "Небольшой менеджер Proxmox в локальной сети, меню по номерам:|гости и диски, хранилища (как df -h), пуск останов стоп,|пользователи, токен только для пуска, проверка бэкапов.|Хост, пользователь (root), пароль (запрос), SHA-256"),
+	HU(1880, "work", "proxmox H [U [P [F]]]", "Proxmox manager: a Proxmox of the LAN, a menu by numbers:|guests and their disks, storages (as df -h), start halt stop,|users, a start-only user with its token, backup check.|Host, user (root), password (asked), SHA-256 of the certificate"),
+	HIT(1880, 0x965EB21F, "Proxmox manager: un Proxmox della LAN, menu a numeri:|ospiti e dischi, storage (come df -h), avvio halt stop,|utenti, utente di sola accensione col token, controllo|backup. Host, utente (root), password (chiesta), SHA-256"),
+	HRU(1880, 0x965EB21F, "Proxmox manager: Proxmox в локальной сети, меню по номерам:|гости и диски, хранилища (как df -h), пуск останов стоп,|пользователи, токен только для пуска, проверка бэкапов.|Хост, пользователь (root), пароль (запрос), SHA-256"),
 	HU(1898, "work", "proxmoxvma -stdout", "A VMA from stdin to stdout with a fixed UUID (proxvzdump -proxmox)"),
 	HIT(1898, 0x0AA4D318, "Un VMA da stdin a stdout con l'UUID fisso (proxvzdump -proxmox)"),
 	HRU(1898, 0x0AA4D318, "VMA из stdin в stdout с постоянным UUID (proxvzdump -proxmox)"),
@@ -173079,9 +173091,9 @@ static const franz_helpriga g_helprighetutte[]=
 	HU(366, "mount", "-range A:B", "Versions A..B only, one folder each, holding ONLY the files that|  version added or updated (a diff, as l/x -range: not a snapshot)"),
 	HIT(366, 0x9CF4BB1A, "Solo le versioni A..B, una cartella ciascuna, con SOLO|  i file che quella versione ha aggiunto o aggiornato|  (una differenza, come l/x -range: non uno snapshot)"),
 	HRU(366, 0x9CF4BB1A, "Только версии A..B, по папке на каждую, ТОЛЬКО|  с файлами, которые эта версия добавила или|  обновила (разница, как l/x -range: не снимок)"),
-	HU(367, "mount", "-threads N", "Threads for read-ahead/decompression (default: 4)"),
-	HIT(367, 0x159D1E69, "Thread per lettura anticipata/decompressione (default: 4)"),
-	HRU(367, 0x159D1E69, "Потоки упреждающего чтения/распаковки (по умолчанию: 4)"),
+	HU(367, "mount", "-threads N", "Threads for read-ahead/decompression (default: the cores)"),
+	HIT(367, 0xE6078040, "Thread di prelettura/decompressione (default: i core)"),
+	HRU(367, 0xE6078040, "Потоки упреждающего чтения/распаковки (по умолчанию: ядра)"),
 	HU(368, "mount", "-backend X", "Engine: auto (default) || jidac|  jidac: native zpaqfranz I/O, reads -key (AES-256) and Franzen archives|  auto : the very same: jidac is the only engine left"),
 	HIT(368, 0xA1580427, "Motore: auto (default) || jidac|  jidac: I/O nativo di zpaqfranz, legge archivi -key (AES-256) e Franzen|  auto : la stessa cosa: jidac e' l'unico motore rimasto"),
 	HRU(368, 0xA1580427, "Движок: auto (по умолчанию) || jidac jidac: собственный|  ввод-вывод zpaqfranz, читает архивы -key (AES-256) и Franzen|  auto : то же самое: jidac - единственный оставшийся движок"),
@@ -173276,46 +173288,96 @@ static const franz_helpriga g_helprighetutte[]=
 	HIT(1968, 0x1C95D84B, "Come e' compilato, dove gira"),
 	HRU(1968, 0x1C95D84B, "Как собран, где работает"),
 	/// setpassword
-	HU(417, "setpassword", "CMD password", "Change/remove password of single archive (no multipart)|The source is not touched: the output is a new archive"),
-	HIT(417, 0xC2FCF6B4, "Cambia/toglie la password di un|singolo archivio (non multiparte)|La sorgente non viene toccata:|l'output e' un nuovo archivio"),
-	HRU(417, 0xC2FCF6B4, "Сменить/удалить пароль одиночного архива (не многотомного)|Исходный файл не трогается: результат - новый архив"),
-	HU(418, "setpassword", "-force", "Overwrite output if exists"),
-	HIT(418, 0x807072A2, "Sovrascrive l'output se esiste"),
-	HRU(418, 0x807072A2, "Перезаписать результат, если существует"),
-	HU(419, "setpassword", "-space", "Do not check for free space"),
-	HIT(419, 0x5C6FDDD6, "Non controlla lo spazio libero"),
-	HRU(419, 0x5C6FDDD6, "Не проверять свободное место"),
-	HU(420, "setpassword", "-key2 X", "Use X as new password"),
-	HIT(420, 0x6B2026A3, "Usa X come nuova password"),
-	HRU(420, 0x6B2026A3, "Использовать X как новый пароль"),
-	HU(421, "setpassword", "-key2 .", "No password in the output (remove it)"),
-	HIT(421, 0x668F1A8A, "Nessuna password nell'output (la toglie)"),
-	HRU(421, 0x668F1A8A, "Без пароля в результате (удалить его)"),
-	HU(422, "setpassword", "-franzen X", "A Franzen archive: -key2 changes the AES key, the Franzen password stays"),
-	HIT(422, 0xE516D304, "Un archivio Franzen: -key2 cambia la|  chiave AES, la password Franzen resta"),
-	HRU(422, 0xE516D304, "Архив Franzen: -key2 меняет ключ AES, пароль Franzen остаётся"),
-	HU(423, "setpassword", "-franzen2 Y", "New Franzen password Y (-franzen X the old one; one change at a time)"),
-	HIT(423, 0xC1002F7D, "Nuova password Franzen Y (-franzen X|  la vecchia; un cambio alla volta)"),
-	HRU(423, 0xC1002F7D, "Новый пароль Franzen Y (-franzen X - старый; по одной смене за раз)"),
-	HU(424, "setpassword", "-verify", "With -franzen2: the output read back and compared"),
-	HIT(424, 0xC4F36019, "Con -franzen2: l'output viene riletto e confrontato"),
-	HRU(424, 0xC4F36019, "С -franzen2: результат перечитывается и сравнивается"),
+	HU(417, "setpassword", "CMD password", "Change, add or remove the passwords of an archive: AES, Franzen, both|Single, multipart (-chunk too) or backup (its index and _backup.txt too)|The source is not touched: the output is -to, of the same kind"),
+	HIT(417, 0x1D8BD016, "Cambia, aggiunge o toglie le password di un archivio: AES, Franzen,|tutte e due. Singolo, multiparte (anche -chunk) o backup (anche il suo|indice e il _backup.txt). La sorgente non viene toccata: l'output e'|-to, dello stesso tipo"),
+	HRU(417, 0x1D8BD016, "Сменить, добавить или удалить пароли архива: AES, Franzen, оба|Одиночный, многотомный (и -chunk) или backup (с индексом и _backup.txt)|Исходный файл не трогается: результат - -to, того же типа"),
+	HU(2070, "setpassword", "-to y", "The output. A multipart gives a multipart (y => y_????.zpaq, the ? of|the source), a backup gives a backup (y => y_????????.zpaq, its index, its txt)"),
+	HIT(2070, 0x8D442098, "L'output. Un multiparte da' un multiparte (y => y_????.zpaq, i ? della|sorgente), un backup da' un backup (y => y_????????.zpaq, indice, txt)"),
+	HRU(2070, 0x8D442098, "Результат. Многотомный даёт многотомный (y => y_????.zpaq, ? исходного),|backup даёт backup (y => y_????????.zpaq, его индекс, его txt)"),
+	HU(418, "setpassword", "-force", "Overwrite the output if it exists (at the end, if all is good)"),
+	HIT(418, 0xB95642F3, "Sovrascrive l'output se esiste|  (alla fine, se tutto e' andato bene)"),
+	HRU(418, 0xB95642F3, "Перезаписать результат, если существует|  (в конце, если всё в порядке)"),
+	HU(419, "setpassword", "-space", "Do not check for free space (nor for a backup running)"),
+	HIT(419, 0x8AD31D95, "Non controlla lo spazio libero (ne' un backup in corso)"),
+	HRU(419, 0x8AD31D95, "Не проверять свободное место (и работающий backup)"),
+	HU(420, "setpassword", "-key2 X", "Use X as new AES password (-key the old one)"),
+	HIT(420, 0x78C63D89, "Usa X come nuova password AES (-key la vecchia)"),
+	HRU(420, 0x78C63D89, "Использовать X как новый пароль AES (-key - старый)"),
+	HU(421, "setpassword", "-key2 .", "No AES password in the output (remove it)"),
+	HIT(421, 0xDC7DD02B, "Nessuna password AES nell'output (la toglie)"),
+	HRU(421, 0xDC7DD02B, "Без пароля AES в результате (удалить его)"),
+	HU(422, "setpassword", "-franzen X", "The Franzen password of the source (a source without Franzen: added)"),
+	HIT(422, 0xA5BA3635, "La password Franzen della sorgente|  (una sorgente senza Franzen: aggiunta)"),
+	HRU(422, 0xA5BA3635, "Пароль Franzen исходного (исходный без Franzen: добавляется)"),
+	HU(423, "setpassword", "-franzen2 Y", "New Franzen password Y (. removes it). Without -key2 the AES stays as it is"),
+	HIT(423, 0xE324E743, "Nuova password Franzen Y (. la toglie). Senza -key2 l'AES resta com'e'"),
+	HRU(423, 0xE324E743, "Новый пароль Franzen Y (. удаляет его). Без -key2 AES остаётся как есть"),
+	HU(424, "setpassword", "-verify", "The output read back, decrypted and compared with the source"),
+	HIT(424, 0x19A51C3C, "L'output riletto, decifrato e confrontato con la sorgente"),
+	HRU(424, 0x19A51C3C, "Результат перечитывается, расшифровывается|  и сравнивается с исходным"),
 	HESEMPI("setpassword", 'b'),
-	HE(425, "setpassword", "Change pass from X to Y", "password z:\\x.zpaq z:\\y.zpaq -key X -key2 Y"),
+	HE(425, "setpassword", "Change pass from X to Y", "password z:\\x.zpaq -to z:\\y.zpaq -key X -key2 Y"),
 	HIT(425, 0xB42A82C8, "Cambia la password da X a Y"),
 	HRU(425, 0xB42A82C8, "Сменить пароль с X на Y"),
-	HE(426, "setpassword", "Add password X to NON encrypted", "password z:\\nocrypt.zpaq z:\\yescrypt.zpaq -key2 X"),
+	HE(426, "setpassword", "Add password X to NON encrypted", "password z:\\nocrypt.zpaq -to z:\\yescrypt.zpaq -key2 X"),
 	HIT(426, 0x4B4399C9, "Aggiunge la password X a un archivio NON cifrato"),
 	HRU(426, 0x4B4399C9, "Добавить пароль X к НЕзашифрованному"),
-	HE(427, "setpassword", "Remove password X from encrypted", "password z:\\crypt.zpaq z:\\nocrypt.zpaq -key X -key2 ."),
+	HE(427, "setpassword", "Remove password X from encrypted", "password z:\\crypt.zpaq -to z:\\nocrypt.zpaq -key X -key2 ."),
 	HIT(427, 0x3BFB34EA, "Toglie la password X da un archivio cifrato"),
 	HRU(427, 0x3BFB34EA, "Удалить пароль X из зашифрованного"),
-	HE(428, "setpassword", "Franzen password from X to Y", "password z:\\f.zpaq z:\\g.zpaq -franzen X -franzen2 Y -verify"),
+	HE(428, "setpassword", "Franzen password from X to Y", "password z:\\f.zpaq -to z:\\g.zpaq -franzen X -franzen2 Y -verify"),
 	HIT(428, 0x02C63F2A, "Password Franzen da X a Y"),
 	HRU(428, 0x02C63F2A, "Пароль Franzen с X на Y"),
-	HBREVE(429, "setpassword", "Change/remove password of single archive (no multipart)"),
-	HIT(429, 0xFC396244, "Cambia/toglie la password di un archivio (non multiparte)"),
-	HRU(429, 0xFC396244, "Сменить/удалить пароль одиночного архива (не многотомного)"),
+	HE(2071, "setpassword", "A backup, AES from X to Y", "password z:\\backup -to z:\\copy -key X -key2 Y"),
+	HIT(2071, 0xCE6B2CCF, "Un backup, AES da X a Y"),
+	HRU(2071, 0xCE6B2CCF, "Backup, AES с X на Y"),
+	HE(2072, "setpassword", "A multipart, Franzen added (AES as it is)", "password z:\\x_????.zpaq -to z:\\y -franzen2 Y"),
+	HIT(2072, 0x44BF5ADB, "Un multiparte, aggiunge Franzen (l'AES resta)"),
+	HRU(2072, 0x44BF5ADB, "Многотомный, добавить Franzen (AES как есть)"),
+	HBREVE(429, "setpassword", "Change/add/remove the passwords (AES, Franzen) of any archive"),
+	HIT(429, 0xBBAABFEE, "Cambia/aggiunge/toglie le password (AES, Franzen) degli archivi"),
+	HRU(429, 0xBBAABFEE, "Сменить/добавить/удалить пароли (AES, Franzen) любого архива"),
+	/// makebackup (66.5b)
+	HU(2073, "makebackup", "CMD makebackup", "An archive becomes a backup: parts x_????????.zpaq, index, _backup.txt|Single, multipart (-chunk too) or backup (another name). The parts are|copied as they are (AES, Franzen: the same bytes), the hashes made while copied"),
+	HIT(2073, 0x7B5E9B54, "Un archivio diventa un backup: parti x_????????.zpaq, indice,|_backup.txt. Singolo, multiparte (anche -chunk) o backup (altro nome).|Le parti sono copiate come sono (AES, Franzen: gli stessi byte),|gli hash calcolati durante la copia"),
+	HRU(2073, 0x7B5E9B54, "Архив становится backup: части x_????????.zpaq, индекс, _backup.txt|Одиночный, многотомный (и -chunk) или backup (другое имя). Части|копируются как есть (AES, Franzen: те же байты), хеши - во время копирования"),
+	HU(2074, "makebackup", "-to y", "The backup to make (y => y_????????.zpaq, its index, its txt)"),
+	HIT(2074, 0x2A51C3AE, "Il backup da fare (y => y_????????.zpaq, indice, txt)"),
+	HRU(2074, 0x2A51C3AE, "Создаваемый backup (y => y_????????.zpaq, индекс, txt)"),
+	HU(2075, "makebackup", "-force", "Without -to: the index and the _backup.txt of a backup made again, in place|With -to: overwrite the output if it exists (at the end, if all is good)"),
+	HIT(2075, 0x919DBFE8, "Senza -to: indice e _backup.txt di un backup rifatti, sul posto|Con -to: sovrascrive l'output se esiste (alla fine, se va tutto bene)"),
+	HRU(2075, 0x919DBFE8, "Без -to: индекс и _backup.txt backup пересоздаются на месте|С -to: перезаписать результат, если существует (в конце, если всё ок)"),
+	HU(2076, "makebackup", "-backupxxh3", "XXH3 in the _backup.txt (default MD5, or the one of the source backup)"),
+	HIT(2076, 0xDE151692, "XXH3 nel _backup.txt (di norma MD5, o quello del backup sorgente)"),
+	HRU(2076, 0xDE151692, "XXH3 в _backup.txt (по умолчанию MD5 или как в исходном backup)"),
+	HU(2077, "makebackup", "-backupzeta", "ZETA in the _backup.txt"),
+	HIT(2077, 0xC9F5F34C, "ZETA nel _backup.txt"),
+	HRU(2077, 0xC9F5F34C, "ZETA в _backup.txt"),
+	HU(2078, "makebackup", "-space", "Do not check for free space (nor for a backup running)"),
+	HIT(2078, 0x8AD31D95, "Non controlla lo spazio libero (ne' un backup in corso)"),
+	HRU(2078, 0x8AD31D95, "Не проверять свободное место (и работающий backup)"),
+	HU(2079, "makebackup", "-verify", "The copies read back and compared"),
+	HIT(2079, 0xB21633A4, "Le copie rilette e confrontate"),
+	HRU(2079, 0xB21633A4, "Копии перечитываются и сравниваются"),
+	HU(2080, "makebackup", "-key X -franzen Y", "The passwords of the source (needed for the index)"),
+	HIT(2080, 0xAE736273, "Le password della sorgente (servono per l'indice)"),
+	HRU(2080, 0xAE736273, "Пароли исходного (нужны для индекса)"),
+	HESEMPI("makebackup", 'b'),
+	HE(2081, "makebackup", "An archive becomes a backup", "makebackup z:\\foo.zpaq -to z:\\newbackup -key pippo"),
+	HIT(2081, 0x4A4CB645, "Un archivio diventa un backup"),
+	HRU(2081, 0x4A4CB645, "Архив становится backup"),
+	HE(2082, "makebackup", "Copy a backup with another name", "makebackup z:\\original -to k:\\copied"),
+	HIT(2082, 0xBD28D79D, "Copia un backup con un altro nome"),
+	HRU(2082, 0xBD28D79D, "Скопировать backup под другим именем"),
+	HE(2083, "makebackup", "A backup whose index and txt are wrong: made again", "makebackup z:\\original -force"),
+	HIT(2083, 0x3F7CBA0F, "Un backup con indice e txt sbagliati: rifatti"),
+	HRU(2083, 0x3F7CBA0F, "Backup с неверными индексом и txt: пересоздать"),
+	HE(2084, "makebackup", "A multipart becomes a backup, XXH3", "makebackup z:\\foo_????.zpaq -to z:\\newbackup -backupxxh3"),
+	HIT(2084, 0xC2F2AD60, "Un multiparte diventa un backup, XXH3"),
+	HRU(2084, 0xC2F2AD60, "Многотомный становится backup, XXH3"),
+	HBREVE(2085, "makebackup", "Make a backup of an archive (or copy, or fix the lists of a backup)"),
+	HIT(2085, 0x79A964A9, "Fa un backup da un archivio (o lo copia, o ne sistema le liste)"),
+	HRU(2085, 0x79A964A9, "Сделать backup из архива (или копировать, или исправить списки)"),
 	/// trim
 	HU(430, "trim", "CMD trim", "Trim incomplete .zpaq file|By default DRY RUN (only test)"),
 	HIT(430, 0x94A095DA, "Tronca un file .zpaq incompleto|Di default PROVA A SECCO (solo test)"),
@@ -177810,9 +177872,9 @@ losetup -d /dev/loop0
 	HTESTO(1602, "@frasi", 'a', 0, "Utils"),
 	HIT(1602, 0x3B0C166E, "Utilita'"),
 	HRU(1602, 0x3B0C166E, "Утилиты"),
-	HTESTO(1603, "@frasi", 'a', 0, "Archive"),
-	HIT(1603, 0x73690B65, "Archivio"),
-	HRU(1603, 0x73690B65, "Архив"),
+	HTESTO(2086, "@frasi", 'a', 0, "Manager"), /// 66.5f: the category of the work with a menu
+	HIT(2086, 0xEDF9006C, "Gestione"),
+	HRU(2086, 0xEDF9006C, "Управление"),
 	HTESTO(1604, "@frasi", 'a', 0, "Cloud"),
 	HIT(1604, 0xC0821B1E, "Cloud"),
 	HRU(1604, 0xC0821B1E, "Облако"),
@@ -178677,6 +178739,7 @@ static const franz_helpcomando g_helpcomandi[]=
 	{"l", "l", "Core     ", 0},
 	{"e", "e", "Core     ", 0},
 	{"backup", "backup", "Backup   ", 1},
+	{"makebackup", "makebackup", "Admin    ", 7}, /// 66.5b (66.5f: Admin)
 #ifdef ZPAQFULL /// NOSFTPSTART
 	{"mysqldump", "mysqldump", "Backup   ", 1},
 	{"mysqlrestore", "mysqlrestore", "Restore  ", 2}, /// 65.17j
@@ -178760,7 +178823,7 @@ static const franz_helpcomando g_helpcomandi[]=
 	{"rd", "rd", "File     ", 6},
 #endif
 #endif /// NOSFTPEND
-	{"zip", "zip", "Archive  ", 6},
+	{"zip", "zip", "Restore  ", 2}, /// 66.5f: the category Archive was this one alone
 	// Admin
 	{"autotest", "autotest", "Admin    ", 7},
 	{"b", "b", "Admin    ", 7},
@@ -178795,31 +178858,42 @@ static const franz_helpcomando g_helpcomandi[]=
 	{"upgrade", "update", "Admin    ", 7},
 #endif
 #endif /// NOSFTPEND
+	/// 66.5f: Manager, the work with a screen of their own (a menu by numbers): see their headers, the same
+#if defined(_WIN32)
+	{"work vss", "work", "Manager  ", 8},
+#endif
+#ifdef ZPAQFULL /// NOSFTPSTART
+	{"work proxmox", "work", "Manager  ", 8},
+#ifdef ZPAQGOOGLE
+	{"work google", "work", "Manager  ", 8},
+	{"work sftp", "work", "Manager  ", 8},
+#endif
+#endif /// NOSFTPEND
 	// Utils
 #ifndef NOAES /// 65.20b
-	{"checkpassword", "checkpassword", "Utils    ", 8},
+	{"checkpassword", "checkpassword", "Utils    ", 9},
 #endif
-	{"comparehex", "comparehex", "Utils    ", 8},
-	{"count", "count", "Utils    ", 8},
-	{"f", "f", "Utils    ", 8},
-	{"last", "last", "Utils    ", 8},
-	{"last2", "last2", "Utils    ", 8},
+	{"comparehex", "comparehex", "Utils    ", 9},
+	{"count", "count", "Utils    ", 9},
+	{"f", "f", "Utils    ", 9},
+	{"last", "last", "Utils    ", 9},
+	{"last2", "last2", "Utils    ", 9},
 #ifdef ZPAQMOUNT ///NOSFTPSTART
-	{"mount", "mount", "Utils    ", 8},
+	{"mount", "mount", "Utils    ", 9},
 #endif ///NOSFTPEND
 #if defined(_WIN32) && !defined(ZPAQMOUNT)
-	{"mount", "montadisco", "Utils    ", 8},
+	{"mount", "montadisco", "Utils    ", 9},
 #endif
-	{"pause", "pause", "Utils    ", 8},
-	{"grep", "grep", "Utils    ", 8},
-	{"utf", "utf", "Utils    ", 8},
-	{"versum", "versum", "Utils    ", 8},
-	{"work", "work", "Utils    ", 8},
-	{"z", "z", "Utils    ", 8},
+	{"pause", "pause", "Utils    ", 9},
+	{"grep", "grep", "Utils    ", 9},
+	{"utf", "utf", "Utils    ", 9},
+	{"versum", "versum", "Utils    ", 9},
+	{"work", "work", "Utils    ", 9},
+	{"z", "z", "Utils    ", 9},
 #ifdef ZPAQFULL /// NOSFTPSTART
 #if defined(_WIN32)
-	{"isopen", "isopen", "Utils    ", 8},
-	{"sfx", "sfx", "Utils    ", 8},
+	{"isopen", "isopen", "Utils    ", 9},
+	{"sfx", "sfx", "Utils    ", 9},
 #endif
 #endif /// NOSFTPEND
 #ifdef ZPAQFULL /// NOSFTPSTART
@@ -179102,10 +179176,15 @@ static string help_chiave(string i_switch)
 }
 /// what is typed to see a help ("q" "cc", "h franz"); for a piece (@date) or a help shown by another one (email in
 /// work), what shows it
+/// 66.5f: "work vss", "work google"... (Manager): on the first screen only. Their help is the one of work
+static bool help_manager(const string &i_nome)
+{
+	return i_nome.find(' ') != string::npos;
+}
 static void help_nomi(const string &i_help, vector<string> &o_nomi)
 {
 	for (size_t i= 0; i < g_helpcomandiquanti; i++)
-		if (i_help == g_helpcomandi[i].help)
+		if ((i_help == g_helpcomandi[i].help) && (!help_manager(g_helpcomandi[i].nome)))
 		{
 			const string nome= string((g_helpcomandi[i].categoria[0] != 0) ? "" : "h ") + g_helpcomandi[i].nome;
 			if (std::find(o_nomi.begin(), o_nomi.end(), nome) == o_nomi.end())
@@ -180088,6 +180167,8 @@ void Jidac::usageall(string i_command)
 		moreprint(" ");
 		for (MAPPAHELP::iterator p= help_map.begin(); p != help_map.end(); ++p)
 		{
+			if (help_manager(p->first)) /// 66.5f: work vss... are work
+				continue;
 			char   linea[200];
 			string temp= help_stampa(p->second.help, false, false);
 			snprintf(linea, sizeof(linea), "%-15s", p->first.c_str());
@@ -180128,7 +180209,8 @@ void Jidac::usageall(string i_command)
 		moreprint(help_t("Usage full:"));
 		for (MAPPAHELP::iterator p= help_map.begin(); p != help_map.end(); ++p)
 		{
-			///(*p->second)(true,true);
+			if (help_manager(p->first)) /// 66.5f: or the help of work 5 times
+				continue;
 			help_stampa(p->second.help, true, true);
 			morebar('-');
 		}
@@ -180159,6 +180241,8 @@ void Jidac::examples(string i_command)
 	{
 		for (MAPPAHELP::iterator p= help_map.begin(); p != help_map.end(); ++p)
 		{
+			if (help_manager(p->first)) /// 66.5f
+				continue;
 			help_stampa(p->second.help, false, true);
 			morebar('-');
 		}
@@ -182673,6 +182757,7 @@ int Jidac::loadparameters(int argc, const char** argv)
 		else if (cli_filesandcommand(opt,"isopen",		'!',argc,argv,&i)); /// 65.17m: Windows only
 #endif
 		else if (cli_filesandcommand(opt,"password",	'6',argc,argv,&i));
+		else if (cli_filesandcommand(opt,"makebackup",	'&',argc,argv,&i)); /// 66.5b
 		else if (cli_filesandcommand(opt,"grep",		'3',argc,argv,&i));
 		else if (cli_filesandcommand(opt,"1on1",		')',argc,argv,&i));
 		else if (cli_filesandcommand(opt,"sum",			'1',argc,argv,&i));
@@ -183144,7 +183229,7 @@ int Jidac::loadparameters(int argc, const char** argv)
 			usage(false);
 			bool comando=false;
 			for (size_t k=0; k<g_helpcomandiquanti; k++)
-				if ((g_helpcomandi[k].categoria[0]!=0) && (opt==g_helpcomandi[k].nome))
+				if ((g_helpcomandi[k].categoria[0]!=0) && (opt==g_helpcomandi[k].nome) && (!help_manager(opt))) /// 66.5f: not "work vss"
 					comando=true;
 			if (comando)
 				myprintf("00572! <<%s>> wants its archive right after it: nothing done\n",argv[i]);
@@ -184035,13 +184120,22 @@ int Jidac::loadparameters(int argc, const char** argv)
 	{
 		Jidac jidac(*this);
 		jidac.version=DEFAULT_VERSION;
+		string dacontare=archive;
+#ifdef ZPAQMOUNT
+		/// 66.5d: mount takes its archive in files[] (archive is still empty here): "Archive not found" with no name
+		if ((command=='V') && (files.size()>0))
+		{
+			dacontare=mount_nomearchivio(files[0]);
+			jidac.files.clear(); /// (else the selection of read_archive: nothing would be read)
+		}
+#endif
 		try
 		{
-			jidac.read_archive(NULL,archive.c_str());
+			jidac.read_archive(NULL,dacontare.c_str());
 		}
 		catch (std::exception &e)
 		{
-			myprintf("66846! -until %1.0f counts back from the last version, but <<%Z>> cannot be read (%s): nothing done\n", version+.0, archive.c_str(), e.what());
+			myprintf("66846! -until %1.0f counts back from the last version, but <<%Z>> cannot be read (%s): nothing done\n", version+.0, dacontare.c_str(), e.what());
 			return 2;
 		}
 		version+=jidac.ver.size()-1;
@@ -185283,6 +185377,10 @@ inline void mount_tree_finish(map<string, vector<string> >& children)
 /// -range A:B on mount: every version folder holds only what that version added or
 /// updated (as l and x -range do), not the whole snapshot
 static bool g_mountchangesonly= false;
+/// 66.5d: mount -test: the SHA-1 of the fragments kept (20 bytes each) and checked on every block decompressed, as
+/// x and t do. A byte changed in a stored block was served as it was, and a zpaq 7.15 archive (no hash of the
+/// file) passed the test. Not without -test: 20 bytes per fragment of memory, for the whole mount
+static bool g_mountsha1= false;
 
 // Owned by JidacBackend::recs_ (a deque: pointers into it never move),
 // shared by every version snapshot from that one until the file changes.
@@ -185372,6 +185470,9 @@ class JidacBackend : public MountBackend
 {
 	string						pattern_;
 	vector<unsigned>			ht_;		// fragment id -> uncompressed size
+	vector<char>				sha1_;		// 66.5d: fragment id -> its SHA-1 (20 bytes), with -test only (g_mountsha1)
+	mutable std::mutex			sha1mutex_; // 66.5d: the fragments with a wrong SHA-1 already said (by any reader)
+	mutable std::set<unsigned>	sha1detti_;
 	vector<MountBlock>			blocks_;
 	std::deque<JidacSession>	sessions_;	// one per version: a date and (if mounted) its tree
 	vector<CoreFragLoc>			fragloc_;
@@ -185561,9 +185662,13 @@ class JidacBackend : public MountBackend
 							b.frags= n;
 							uint64_t block_usize= 0;
 							if (ht_.size()<(size_t)num+n) ht_.resize((size_t)num+n, 0);
+							if (g_mountsha1 && (sha1_.size()<((size_t)num+n)*20))
+								sha1_.resize(((size_t)num+n)*20, 0);
 							for (unsigned k= 0; k<n; ++k)
 							{
-								s+= 20; // sha1: the mount never checks fragment hashes
+								if (g_mountsha1) /// 66.5d: -test checks them (Reader::decompress)
+									memcpy(&sha1_[((size_t)num+k)*20], s, 20);
+								s+= 20;
 								const unsigned fsize= btoi(s);
 								if (fsize>0x7fffffffu) throw std::runtime_error("fragment too big");
 								ht_[(size_t)num+k]= fsize;
@@ -185674,10 +185779,38 @@ class JidacBackend : public MountBackend
 	class Reader : public MountReader
 	{
 		InputArchive in_;
+		const JidacBackend* owner_; /// 66.5d: its fragments (sizes, SHA-1)
 	public:
-		explicit Reader(const string& pattern) : in_(pattern.c_str())
+		Reader(const string& pattern, const JidacBackend* owner) : in_(pattern.c_str()), owner_(owner)
 		{
 			if (!in_.isopen()) throw std::runtime_error("cannot reopen "+pattern);
+		}
+		/// 66.5d: every fragment of the block against its SHA-1, as x and t do (-test only: g_mountsha1)
+		void verifica(const MountBlock& b, const string& dati) const
+		{
+			if (owner_==NULL || owner_->sha1_.empty())
+				return;
+			libzpaq::SHA1 sha1;
+			size_t		  q= 0;
+			for (unsigned f= b.start; f<b.start+b.frags; ++f)
+			{
+				const size_t dim= (f<owner_->ht_.size()) ? owner_->ht_[f] : 0;
+				if ((q+dim>dati.size()) || ((size_t)f*20+20>owner_->sha1_.size()))
+					throw std::runtime_error("fragment "+itos(f)+" outside its block");
+				sha1.write(dati.data()+q, (int64_t)dim);
+				if (memcmp(sha1.result(), &owner_->sha1_[(size_t)f*20], 20)!=0)
+				{
+					bool primavolta= false; /// once for each fragment: every read of it comes here again
+					{
+						std::lock_guard<std::mutex> chiave(owner_->sha1mutex_);
+						primavolta= owner_->sha1detti_.insert(f).second;
+					}
+					if (primavolta)
+						myprintf("94038! fragment %u size %s checksum failed (block at %s)\n", f, migliaia((int64_t)dim), migliaia2(b.offset));
+					throw std::runtime_error("fragment "+itos(f)+" checksum failed");
+				}
+				q+= dim;
+			}
 		}
 		string decompress(const MountBlock& b)
 		{
@@ -185697,7 +185830,9 @@ class JidacBackend : public MountBackend
 				d.readSegmentEnd();
 			}
 			if (out.size()<b.usize) throw std::runtime_error("incomplete block decompression");
-			return string((const char*)out.data(), b.usize);
+			string risultato((const char*)out.data(), b.usize);
+			verifica(b, risultato);
+			return risultato;
 		}
 	};
 
@@ -185755,7 +185890,7 @@ public:
 	}
 	size_t nblocks() const { return blocks_.size(); }
 	size_t nfragments() const { return ht_.size(); }
-	MountReader* new_reader() { return new Reader(pattern_); }
+	MountReader* new_reader() { return new Reader(pattern_, this); }
 	int64_t archive_bytes() const { return archive_bytes_; }
 	int parts() const { return parts_; }
 	void prepare(size_t v)
@@ -186213,6 +186348,39 @@ static MountState* g_mount= NULL;
 /// true once the filesystem is really serving: from there on a signal is
 /// not an error, it is how one unmounts (see the end of Jidac::mount())
 static std::atomic<bool> g_mount_served(false); /// atomic: mount -test reads it from its own thread
+#ifndef _WIN32
+/*
+	66.5d: the signal that ended the loop, if one did. A non-zero fuse_main() after serving was always taken for a
+	Ctrl+C, an error of the loop too: rc 0, "unmounted". Now only a signal is. The handlers are those of libfuse
+	(or mine on OpenBSD): once the loop runs (mount_init) each one is wrapped, and the wrapper calls it. libfuse,
+	at the end, leaves alone a handler that is not its own; mount_signals_restore() puts back the old ones
+*/
+static volatile sig_atomic_t g_mount_segnale= 0;
+static struct sigaction		 g_mount_segnali_fuse[3];
+static void mount_segnale_visto(int i_segnale)
+{
+	g_mount_segnale= i_segnale;
+	const int k= (i_segnale==SIGINT) ? 0 : ((i_segnale==SIGTERM) ? 1 : 2);
+	if ((g_mount_segnali_fuse[k].sa_handler!=SIG_DFL) && (g_mount_segnali_fuse[k].sa_handler!=SIG_IGN) && (g_mount_segnali_fuse[k].sa_handler!=mount_segnale_visto))
+		g_mount_segnali_fuse[k].sa_handler(i_segnale);
+}
+static void mount_segnali_avvolti()
+{
+	const int segnali[3]= {SIGINT, SIGTERM, SIGHUP};
+	for (int k= 0; k<3; k++)
+	{
+		struct sigaction ora;
+		if (sigaction(segnali[k], NULL, &ora)!=0)
+			continue;
+		if ((ora.sa_flags & SA_SIGINFO) || (ora.sa_handler==SIG_DFL) || (ora.sa_handler==SIG_IGN) || (ora.sa_handler==mount_segnale_visto))
+			continue; /// nobody to wrap (SIG_DFL: the signal ends the process, no rc to give)
+		g_mount_segnali_fuse[k]= ora;
+		struct sigaction nuovo= ora;
+		nuovo.sa_handler	  = mount_segnale_visto;
+		sigaction(segnali[k], &nuovo, NULL);
+	}
+}
+#endif
 /// mount -test on Windows: "please stop". The next getattr ends the loop,
 /// with the pointer it gets from the context (see mount_test_run)
 static std::atomic<bool> g_mount_exit(false);
@@ -186559,6 +186727,9 @@ static void* mount_init(struct fuse_conn_info* conn, struct fuse_config* cfg)
 	try
 	{
 		g_mount->cache.reset(new MountCache(*g_mount->be, g_mount->cache_bytes, g_mount->shards, g_mount->prefetch));
+#ifndef _WIN32
+		mount_segnali_avvolti(); /// 66.5d: to tell a Ctrl+C from an error of the loop
+#endif
 		g_mount_served= true; /// mounted AND able to read: we are in business
 	}
 	catch (const std::exception& ex)
@@ -186863,10 +187034,24 @@ inline string mount_absolute_path(const string& i_path)
 	from inside a mountpoint goes back to the underlying filesystem, so the two
 	st_dev differ. No /proc needed, which keeps this working on BSD and macOS
 */
+/// 66.5d: the device of the mountpoint BEFORE this mount (Jidac::mount). A file system that was already there
+/// (a disk mounted on that folder) is on a device of its own too: it was taken for ours, and unmounted, -l or -f
+/// even, after the mount, after a mount that failed, by -test. Now ours is only what came on top of it
+static string g_mountdev_percorso= "";
+static dev_t  g_mountdev_prima	 = 0;
+static bool	  g_mountdev_letto	 = false;
+
 inline bool mount_still_mounted(const string& i_path)
 {
 	if (i_path=="")
 		return false;
+	if ((g_mountdev_percorso!="") && (i_path==g_mountdev_percorso))
+	{
+		struct stat ora;
+		if (stat(i_path.c_str(), &ora)!=0)
+			return g_mountdev_letto && (errno!=ENOENT) && (errno!=ENOTDIR); /// ours, and its process is gone
+		return g_mountdev_letto && (ora.st_dev!=g_mountdev_prima);
+	}
 	struct stat qui;
 	if (stat(i_path.c_str(), &qui)!=0)
 	{
@@ -187397,7 +187582,10 @@ struct s_mounttestfile
 	int64_t unixdate;
 	string	hashtype;	/// "" = no hash stored (zpaq 7.15): size and date only
 	string	hash;
-	s_mounttestfile() : size(0), unixdate(0) {}
+	int		versione;	/// 66.5d: -all, -range: the version (1..) of this record
+	bool	cancellato;	/// 66.5d: -all: deleted in that version
+	vector<unsigned> ptr; /// 66.5d: its fragments: the same ones, the same content (checked once)
+	s_mounttestfile() : size(0), unixdate(0), versione(0), cancellato(false) {}
 };
 struct s_mounttest
 {
@@ -187406,14 +187594,23 @@ struct s_mounttest
 	string					walkroot;	/// "" or "VER00000003/" with -all
 	size_t					nversions;
 	bool					allversions;
+	/// 66.5d: -all and -range, every version folder (it was the last one only): files has the records of every
+	/// version, in their order; -all rebuilds the state of each one, -range takes what each one added or updated
+	bool					soloaggiunte; /// -range
+	size_t					firstversion;
+	size_t					ultima;		  /// the folders: firstversion..ultima-1
+	const franzmount::MountBackend* be;
+	bool					windows_names;
 	std::atomic<bool>		finished;	/// fuse_main() came back: nobody is serving
 	bool					unmounted;
 	int						errors;
 	int64_t					hashok;
 	int64_t					sizeonly;
 	int64_t					randomok;
+	int64_t					riusati;	/// 66.5d: the same content already checked in another version folder
 	int64_t					walked;
-	s_mounttest() : nversions(0), allversions(false), finished(false), unmounted(false), errors(0), hashok(0), sizeonly(0), randomok(0), walked(0) {}
+	int64_t					attesi;		/// 66.5d: -all, -range: the files expected, every folder (files: the records)
+	s_mounttest() : nversions(0), allversions(false), soloaggiunte(false), firstversion(0), ultima(0), be(NULL), windows_names(false), finished(false), unmounted(false), errors(0), hashok(0), sizeonly(0), randomok(0), riusati(0), walked(0), attesi(0) {}
 };
 
 /// Archive name -> the name the mount shows for it, relative to the root of
@@ -187642,6 +187839,60 @@ inline bool mount_test_ready(const string& i_mountpoint)
 #endif
 }
 
+/// one file of mount -test, seen as i_shown: size, date, content (stored hash, random reads). i_visti (-all, -range):
+/// the contents already read in another version folder, by their fragments: those ones size and date only
+void mount_test_file(s_mounttest& t, const s_mounttestfile& f, const string& i_shown, int64_t i_inizio, int64_t i_totale, uint64_t i_seme,
+					 std::set<std::vector<unsigned> >* i_visti)
+{
+	const string percorso  = mount_test_path(t.mountpoint, i_shown);
+	const string &chi	   = (i_visti!=NULL) ? i_shown : f.name; /// (the messages: -all, its folder too)
+	int64_t		 dimensione= 0;
+	int64_t		 data	   = 0;
+	if (!mount_test_stat(percorso, dimensione, data))
+	{
+		mount_test_error(t, "missing", chi);
+		return;
+	}
+	if (dimensione!=f.size)
+	{
+		mount_test_error(t, "wrong size", chi);
+		return;
+	}
+	/// 2 seconds: FAT-like rounding, somewhere, is not a mount error
+	if (f.unixdate>0 && (data<f.unixdate-2 || data>f.unixdate+2))
+		mount_test_error(t, "wrong date", chi);
+	if ((i_visti!=NULL) && (f.size>0) && (i_visti->find(f.ptr)!=i_visti->end()))
+	{
+		t.riusati++;
+		return;
+	}
+	const int errori= t.errors;
+	if (flagverbose)
+		myprintf("94312: hash %s %Z\n", f.hashtype.c_str(), chi.c_str());
+	if (f.hashtype!="")
+	{
+		franz_do_hash hasher(f.hashtype);
+		const string  calcolato= hasher.filehash(0, percorso, f.hashtype=="CRC-32", i_inizio, i_totale);
+		if (calcolato!=f.hash)
+			mount_test_error(t, "wrong content (hash)", chi);
+		else
+			t.hashok++;
+	}
+	else
+		t.sizeonly++;
+	if (flagverbose)
+		myprintf("94311: random reads %Z\n", chi.c_str());
+	if (f.size>0)
+	{
+		if (mount_test_random(percorso, f.size, i_seme))
+			t.randomok++;
+		else
+			mount_test_error(t, "random reads differ", chi);
+	}
+	if ((i_visti!=NULL) && (f.size>0) && (t.errors==errori))
+		i_visti->insert(f.ptr);
+}
+
 /// the thread of mount -test: waits for the mount, checks, unmounts
 void mount_test_run(s_mounttest* io_t)
 {
@@ -187692,7 +187943,7 @@ void mount_test_run(s_mounttest* io_t)
 				mount_test_error(t, messaggio, t.mountpoint);
 			}
 		}
-		if (contati!=(int64_t)t.files.size())
+		if ((!t.allversions) && (contati!=(int64_t)t.files.size())) /// (-all: for each folder, below)
 		{
 			char messaggio[128];
 			snprintf(messaggio, sizeof(messaggio), "%s files found walking, %s expected, in", migliaia(contati), migliaia2(t.files.size()));
@@ -187703,46 +187954,73 @@ void mount_test_run(s_mounttest* io_t)
 		int64_t		  totale= 0;
 		for (size_t i= 0; i<t.files.size(); i++)
 			totale+= t.files[i].size;
-		for (size_t i= 0; i<t.files.size(); i++)
+		if (!t.allversions)
+			for (size_t i= 0; i<t.files.size(); i++)
+				mount_test_file(t, t.files[i], t.files[i].shown, inizio, totale, (uint64_t)i, NULL);
+		else
 		{
-			const s_mounttestfile& f	  = t.files[i];
-			const string		   percorso= mount_test_path(t.mountpoint, f.shown);
-			int64_t				   dimensione= 0;
-			int64_t				   data		 = 0;
-			if (!mount_test_stat(percorso, dimensione, data))
+			/*
+				66.5d: every version folder, not the last one only (a damaged block of an older version passed -all
+				-test). The records are in the order of their versions: -all, the state of each version, from the
+				first one (a file deleted later is there in the folders before); -range, what each one added or
+				updated. A content (its fragments) is read once: in the next folders its size and date only
+			*/
+			std::map<string, size_t>			 stato;
+			std::set<std::vector<unsigned> > visti;
+			size_t							 k= 0;
+			for (size_t v= 0; v<t.ultima; v++)
 			{
-				mount_test_error(t, "missing", f.name);
-				continue;
-			}
-			if (dimensione!=f.size)
-			{
-				mount_test_error(t, "wrong size", f.name);
-				continue;
-			}
-			/// 2 seconds: FAT-like rounding, somewhere, is not a mount error
-			if (f.unixdate>0 && (data<f.unixdate-2 || data>f.unixdate+2))
-				mount_test_error(t, "wrong date", f.name);
-			if (flagverbose)
-				myprintf("94312: hash %s %Z\n", f.hashtype.c_str(), f.name.c_str());
-			if (f.hashtype!="")
-			{
-				franz_do_hash hasher(f.hashtype);
-				const string  calcolato= hasher.filehash(0, percorso, f.hashtype=="CRC-32", inizio, totale);
-				if (calcolato!=f.hash)
-					mount_test_error(t, "wrong content (hash)", f.name);
+				const int	   numero= (int)v+1;
+				vector<size_t> questa;
+				while ((k<t.files.size()) && (t.files[k].versione<=numero))
+					questa.push_back(k++);
+				if (!t.soloaggiunte)
+					for (size_t q= 0; q<questa.size(); q++)
+					{
+						if (t.files[questa[q]].cancellato)
+							stato.erase(t.files[questa[q]].name);
+						else
+							stato[t.files[questa[q]].name]= questa[q];
+					}
+				if (v<t.firstversion)
+					continue;
+				vector<size_t> attesi;
+				if (t.soloaggiunte)
+				{
+					for (size_t q= 0; q<questa.size(); q++)
+						if (!t.files[questa[q]].cancellato)
+							attesi.push_back(questa[q]);
+				}
 				else
-					t.hashok++;
-			}
-			else
-				t.sizeonly++;
-			if (flagverbose)
-				myprintf("94311: random reads %Z\n", f.name.c_str());
-			if (f.size>0)
-			{
-				if (mount_test_random(percorso, f.size, (uint64_t)i))
-					t.randomok++;
-				else
-					mount_test_error(t, "random reads differ", f.name);
+					for (std::map<string, size_t>::const_iterator s= stato.begin(); s!=stato.end(); ++s)
+						attesi.push_back(s->second);
+				const string cartella= franzmount::mount_version_name(v)+"/";
+				if (v+1<t.ultima) /// (the last one: walked above)
+				{
+					int64_t		 qui	= 0;
+					const string radicev= mount_test_path(t.mountpoint, cartella);
+					if (!mount_test_walk(radicev, qui, NULL))
+						mount_test_error(t, "cannot walk the whole tree of", radicev);
+					if (qui!=(int64_t)attesi.size())
+					{
+						char messaggio[128];
+						snprintf(messaggio, sizeof(messaggio), "%s files found walking, %s expected, in", migliaia(qui), migliaia2(attesi.size()));
+						mount_test_error(t, messaggio, radicev);
+					}
+					t.walked+= qui;
+				}
+				else if (contati!=(int64_t)attesi.size())
+				{
+					char messaggio[128];
+					snprintf(messaggio, sizeof(messaggio), "%s files found walking, %s expected, in", migliaia(contati), migliaia2(attesi.size()));
+					mount_test_error(t, messaggio, radice);
+				}
+				t.attesi+= (int64_t)attesi.size();
+				for (size_t a= 0; a<attesi.size(); a++)
+				{
+					const s_mounttestfile& f= t.files[attesi[a]];
+					mount_test_file(t, f, cartella+mount_test_shown(*t.be, v, f.name, t.windows_names), inizio, totale, (uint64_t)attesi[a], &visti);
+				}
 			}
 		}
 	}
@@ -187772,6 +188050,7 @@ void mount_test_run(s_mounttest* io_t)
 #endif
 }
 
+static string multipartoltre(const string &i_archivio, unsigned int i_parti); /// 66.5d: (further down)
 /// mount <archive> [mountpoint] [-backend jidac] [-fuseopt a,b] [-until N] [-t N]
 int Jidac::mount()
 {
@@ -187783,9 +188062,12 @@ int Jidac::mount()
 		myprintf("94010! mount requires an archive\n");
 		return 2;
 	}
-	archive= files[0];
-	if (!iszpaq(archive))
-		archive+= ".zpaq";
+	archive= mount_nomearchivio(files[0]); /// 66.5d: x.zpaq.franzen too (it was x.zpaq.franzen.zpaq, not found)
+	if ((g_rangelast>0) && (g_until!=""))
+	{
+		myprintf("00564! -until incompatible with -range\n");
+		return 2;
+	}
 #ifndef _WIN32
 	/// libfuse chdir()s to / the moment the mount starts: a relative name
 	/// would stop working exactly when the first read needs it
@@ -187870,6 +188152,7 @@ int Jidac::mount()
 	int64_t scan_start= mtime();
 	if (!do_not_print_headers())
 		myprintf("94016: Scanning %Z with backend '%s'\n", archive.c_str(), backend.c_str());
+	g_mountsha1= flagtest; /// 66.5d: -test checks the SHA-1 of every fragment it reads (zpaq 7.15 has no other hash)
 	be.reset(open_backend(backend, archive, err));
 	g_mountscan.end(); // whatever the scan printed, the line ends here
 	if (!be)
@@ -187879,6 +188162,30 @@ int Jidac::mount()
 		return 2;
 	}
 	st.be= be.get();
+	/// 66.5d: a part missing in the middle (as read_archive says it, 72407): what follows it is not mounted
+	string bucato= multipartoltre(archive, (unsigned)be->parts());
+	if (bucato=="")
+		bucato= multipartoltre(archive+".franzen", (unsigned)be->parts());
+	if (bucato!="")
+	{
+		color_red();
+		myprintf("94036! Multipart with a hole: <<%Z>> is missing, <<%Z>> and the next parts are NOT mounted\n", subpart(archive, be->parts()+1).c_str(), bucato.c_str());
+		color_restore();
+	}
+
+	/// 66.5d: -range ::N, the last N versions (it was ignored: the last version, all of it)
+	if (g_rangelast>0)
+	{
+		if ((size_t)g_rangelast>be->versions())
+		{
+			myprintf("94037! -range ::%d: the archive has %s version(s)\n", g_rangelast, migliaia((int64_t)be->versions()));
+			g_mount= NULL;
+			return 2;
+		}
+		g_rangefrom= (int)be->versions()-g_rangelast+1;
+		g_rangeto  = (int)be->versions();
+		all		   = 8;
+	}
 
 	// -until N (or a date): expose only the first N versions
 	st.nversions= be->versions();
@@ -187970,7 +188277,7 @@ int Jidac::mount()
 				migliaia((int64_t)st.nversions), migliaia2((int64_t)be->versions()), mount_version_name(st.nversions-1).c_str());
 	}
 
-	// tuning: -t for threads, environment for the rest (no rebuild needed)
+	// tuning: -t for threads (not given: the cores, from the command line), environment for the rest (no rebuild needed)
 	int threads= howmanythreads>0 ? howmanythreads : 4;
 	st.cache_bytes= (size_t)mount_env_int("ZPAQFUSE_CACHE_MB", 256, 8, 65536)<<20;
 	st.shards= mount_env_int("ZPAQFUSE_SHARDS", (std::min)((std::max)(threads, 1), 16), 1, 64);
@@ -188002,17 +188309,32 @@ int Jidac::mount()
 			return 2;
 		}
 		const int vecchioall= all; /// -all here means "one folder per version", not what read_archive() makes of it
-		all= (g_rangefrom>0) ? 8 : 0; /// -range: prefixed names, and read_archive() keeps the versions in range only
+		/// 66.5d: -all and -range, every version (prefixed names, deletions too); it was the last one only
+		all= st.allversions ? 8 : 0;
 		/// files[] holds archive and mountpoint, and read_archive() takes it
 		/// as the selection: nothing would match. Everything is wanted here
 		const vector<string> vecchifiles= files;
+		const int			 vecchiofrom = g_rangefrom;
+		const int			 vecchioto	 = g_rangeto;
 		files.clear();
-		const int64_t letti= read_archive(NULL, archive.c_str());
-		files= vecchifiles;
-		all	 = vecchioall;
+		g_rangefrom= 0; /// (read_archive() would keep the versions in range only: -all wants them all)
+		g_rangeto  = 0;
+		int			  errorilettura= 0;
+		const int64_t letti		   = read_archive(NULL, archive.c_str(), &errorilettura);
+		files	   = vecchifiles;
+		all		   = vecchioall;
+		g_rangefrom= vecchiofrom;
+		g_rangeto  = vecchioto;
 		if (letti<1)
 		{
 			myprintf("94304! mount test: cannot read the index of %Z\n", archive.c_str());
+			g_mount= NULL;
+			return 2;
+		}
+		/// 66.5d: a part missing in the middle (72407), or the index not read whole: the test fails (it said OK)
+		if ((errorilettura>0) || (bucato!=""))
+		{
+			myprintf("94310! mount test: the archive is not read whole (%s): FAILED\n", bucato!="" ? "a part is missing" : "errors reading the index");
 			g_mount= NULL;
 			return 2;
 		}
@@ -188020,24 +188342,40 @@ int Jidac::mount()
 		prova.nversions	   = st.nversions-st.firstversion;
 		prova.allversions  = st.allversions;
 		prova.walkroot	   = st.allversions ? mount_version_name(ultima)+"/" : "";
+		prova.soloaggiunte = g_mountchangesonly;
+		prova.firstversion = st.firstversion;
+		prova.ultima	   = st.nversions;
+		prova.be		   = be.get();
+		prova.windows_names= st.windows_names;
 		for (DTMap::iterator p= dt.begin(); p!=dt.end(); ++p)
 		{
-			if (p->second.date==0 || p->first=="" || p->first[p->first.size()-1]=='/')
+			if (p->first=="" || p->first[p->first.size()-1]=='/')
 				continue;
-			string nome= p->first;
-			if (g_rangefrom>0) /// "00000002/a/b": only the files of the last exposed version, without the prefix
+			string nome		= p->first;
+			int	   versione = 0;
+			if (st.allversions) /// "00000002/a/b": the version, the name without the prefix
 			{
-				if ((nome.size()<9) || (nome[8]!='/') || (atoi(nome.substr(0, 8).c_str())!=(int)st.nversions))
+				if ((nome.size()<9) || (nome[8]!='/'))
 					continue;
-				nome= nome.substr(9);
+				versione= atoi(nome.substr(0, 8).c_str());
+				nome	= nome.substr(9);
+				if ((versione<1) || (versione>(int)st.nversions))
+					continue;
 			}
+			else if (p->second.date==0)
+				continue;
+			if (nome=="" || nome[nome.size()-1]=='/')
+				continue;
 			s_mounttestfile f;
-			f.name	  = nome;
-			f.shown	  = prova.walkroot+mount_test_shown(*be, ultima, nome, st.windows_names);
-			f.size	  = p->second.size;
-			f.unixdate= mount_date_to_unix(p->second.date);
+			f.name		= nome;
+			f.versione	= versione;
+			f.cancellato= (p->second.date==0);
+			f.ptr		= p->second.ptr;
+			f.shown		= prova.walkroot+mount_test_shown(*be, ultima, nome, st.windows_names);
+			f.size		= p->second.size;
+			f.unixdate	= mount_date_to_unix(p->second.date);
 			/// the stored hash, exactly the way verify() takes it
-			if (p->second.size>0 && p->first!="VFILE-l-filelist.txt" && !ismemfile(p->first))
+			if (p->second.size>0 && nome!="VFILE-l-filelist.txt" && !ismemfile(nome))
 			{
 				string		 tipo	  = "";
 				string		 hash	  = "";
@@ -188061,7 +188399,12 @@ int Jidac::mount()
 			prova.files.push_back(f);
 		}
 		if (!do_not_print_headers())
-			myprintf("94305: mount test: %s files to check (index read again, as x does)\n", migliaia(prova.files.size()));
+		{
+			if (prova.allversions) /// 66.5d: every folder (the records of every version, not the files of the last one)
+				myprintf("94305: mount test: %s version folder(s), %s records (index read again, as x does)\n", migliaia((int64_t)prova.nversions), migliaia2(prova.files.size()));
+			else
+				myprintf("94305: mount test: %s files to check (index read again, as x does)\n", migliaia(prova.files.size()));
+		}
 	}
 
 #ifdef _WIN32
@@ -188153,8 +188496,27 @@ int Jidac::mount()
 		long story above mount_still_mounted()
 	*/
 	s_mountsignals salvasegnali;
-	mount_signals_to_default(salvasegnali);
 	g_mountpoint_unix= my_realpath(mountpoint);
+	{
+		/// 66.5d: what is there before mounting (see mount_still_mounted)
+		struct stat prima;
+		g_mountdev_letto   = (stat(g_mountpoint_unix.c_str(), &prima)==0);
+		g_mountdev_prima   = g_mountdev_letto ? prima.st_dev : 0;
+		g_mountdev_percorso= g_mountpoint_unix;
+		if (!g_mountdev_letto)
+		{
+			/// a mount whose process is gone (ENOTCONN), a folder that is not there: nothing to mount on, and
+			/// nothing of ours to unmount
+			myprintf("94039! cannot use the mountpoint %Z (%s)\n", mountpoint.c_str(), strerror(errno));
+			if (errno!=ENOENT)
+				myprintf("94040: if a mount is left there: %s %s\n", MOUNT_UNMOUNT_HINT, g_mountpoint_unix.c_str());
+			g_mountpoint_unix= "";
+			st.cache.reset();
+			g_mount= NULL;
+			return 2;
+		}
+	}
+	mount_signals_to_default(salvasegnali);
 #if defined(__OpenBSD__)
 	/// the signal handler cannot touch a std::string: plain characters
 	snprintf(g_mountpoint_openbsd, sizeof(g_mountpoint_openbsd), "%s", g_mountpoint_unix.c_str());
@@ -188205,12 +188567,21 @@ int Jidac::mount()
 		telling the user "(with errors)" for it is just wrong. If the
 		filesystem was really serving, the job is done
 	*/
-	if ((rc!=0) && g_mount_served)
+	/// 66.5d: by a signal, or by -test (that unmounts by itself), only: an error of the loop stays an error
+	if ((rc!=0) && g_mount_served && ((g_mount_segnale!=0) || (flagtest && prova.unmounted)))
 	{
 		if (!do_not_print_headers())
 			myprintf("94027: %Z unmounted\n", mountpoint.c_str());
 		rc= 0;
 	}
+	else if ((rc!=0) && g_mount_served)
+	{
+		myprintf("94041! the file system loop ended with an error (%d)\n", rc);
+		if (flagtest)
+			prova.errors++;
+	}
+	g_mount_segnale	   = 0;
+	g_mountdev_percorso= "";
 #endif
 	if (flagverbose && st.cache)
 		myprintf("94021: %s block decompressions\n", migliaia(st.cache->total_decompressions()));
@@ -188219,8 +188590,10 @@ int Jidac::mount()
 	g_mount_exit= false;
 	if (flagtest)
 	{
-		myprintf("94306: mount test: %s files expected, %s found walking the mountpoint\n", migliaia(prova.files.size()), migliaia2(prova.walked));
+		myprintf("94306: mount test: %s files expected, %s found walking the mountpoint\n", migliaia(prova.allversions ? prova.attesi : (int64_t)prova.files.size()), migliaia2(prova.walked));
 		myprintf("94307: mount test: %s hash OK, %s size and date only (no hash), %s random reads OK\n", migliaia(prova.hashok), migliaia2(prova.sizeonly), migliaia3(prova.randomok));
+		if (prova.riusati>0)
+			myprintf("94314: mount test: %s in another version folder too, the same content: size and date only\n", migliaia(prova.riusati));
 		if (!g_mount_served)
 			prova.errors++; /// never mounted: already said by the thread, or by FUSE/WinFsp
 		if (prova.errors==0)
@@ -188234,6 +188607,12 @@ int Jidac::mount()
 		myprintf("94309! Mount test: FAILED (%s errors)\n", migliaia(prova.errors));
 		color_restore();
 		return 2;
+	}
+	/// 66.5e: the multipart with a hole, mounted up to it: a warning at the end too (it was rc 0)
+	if ((rc==0) && (bucato!=""))
+	{
+		myprintf("94042$ Multipart with a hole: <<%Z>> and the next parts were NOT mounted\n", bucato.c_str());
+		rc= 1;
 	}
 	return rc;
 }
@@ -188573,6 +188952,7 @@ int Jidac::doCommand()
 	else if (command=='4') return trim();
 	else if (command=='5') return zpaqdirsize();
 	else if (command=='6') return setpassword();
+	else if (command=='&') return makebackup(); /// 66.5b
 #ifdef ZPAQFULL ///NOSFTPSTART
 	else if (command=='7') return rd();
 #endif ///NOSFTPEND
@@ -200994,6 +201374,1078 @@ int					  zip_fine(int i_esito)
 	}
 	return g_zipsostituto.pubblica() ? i_esito : 2;
 }
+/*
+	66.5a: a backup made by backup, found from any of its names (the author: "una funzione riutilizzabile nel sorgente
+	che torni un flag true se trova automagicamente un backup"): z:/x, z:/x.zpaq, z:/x_????????.zpaq, z:/x_00000003.zpaq,
+	their .franzen, z:/x_00000000_backup.index (.franzen), z:/x_00000000_backup.txt, with \ or /. A backup is its first
+	part (x_00000001.zpaq, or its franzen file) with its index or its _backup.txt beside it: the parts alone are a
+	multipart with eight ?. A file that is there with the name given, and is not one of these, is that file (a single
+	archive x.zpaq beside a backup x_????????)
+*/
+static bool franzfinisce(const string &i_s, const string &i_coda)
+{
+	if (i_s.size() < i_coda.size())
+		return false;
+#ifdef _WIN32
+	return stringtolower(i_s.substr(i_s.size() - i_coda.size())) == stringtolower(i_coda);
+#else
+	return i_s.compare(i_s.size() - i_coda.size(), i_coda.size(), i_coda) == 0;
+#endif
+}
+struct franzbackup
+{
+	string base;		 /// z:/x
+	string parti;		 /// z:/x_????????.zpaq
+	string indice;		 /// z:/x_00000000_backup.index (the name: on the disk it can be its .franzen)
+	string indicefisico; /// the index on the disk, "" if it is not there
+	string registro;	 /// z:/x_00000000_backup.txt
+	bool   primaparte;	 /// x_00000001.zpaq (or its .franzen) is there
+	bool   franzen;		 /// the first part is a franzen file
+	bool   conregistro;
+	franzbackup() : primaparte(false), franzen(false), conregistro(false) {}
+	bool buono() const
+	{
+		return primaparte && ((indicefisico != "") || conregistro);
+	}
+};
+bool trovabackup(const string &i_nome, franzbackup &o_b)
+{
+	o_b		   = franzbackup();
+	string nome= i_nome;
+#ifdef _WIN32
+	myreplaceall(nome, "\\", "/");
+#endif
+	if ((nome == "") || (nome.find('*') != string::npos))
+		return false;
+	if (franzfinisce(nome, ".franzen"))
+		nome= nome.substr(0, nome.size() - 8);
+	static const char *code[3]= {"_00000000_backup.index", "_00000000_backup.txt", "_????????.zpaq"};
+	string			   base	  = "";
+	for (int i= 0; (i < 3) && (base == ""); i++)
+		if (franzfinisce(nome, code[i]))
+			base= nome.substr(0, nome.size() - strlen(code[i]));
+	if ((base == "") && franzfinisce(nome, ".zpaq") && (nome.size() > 14) && (nome[nome.size() - 14] == '_')) /// x_00000003.zpaq
+	{
+		bool cifre= true;
+		for (size_t i= nome.size() - 13; i < nome.size() - 5; i++)
+			cifre= cifre && (isdigit((unsigned char)nome[i]) != 0);
+		if (cifre)
+			base= nome.substr(0, nome.size() - 14);
+	}
+	if (base == "")
+	{
+		if (nome.find('?') != string::npos) /// a multipart with another name
+			return false;
+		if (fileexists(nome) || fileexists(nome + ".franzen"))
+			return false;
+		base= extractfilepath(nome) + prendinomefileebasta(nome);
+	}
+	if (extractfilename(base) == "")
+		return false;
+	o_b.base		  = base;
+	o_b.parti		  = base + "_????????.zpaq";
+	o_b.indice		  = base + "_00000000_backup.index";
+	o_b.registro	  = base + "_00000000_backup.txt";
+	const string prima= base + "_00000001.zpaq";
+	if (fileexists(prima))
+		o_b.primaparte= true;
+	else if (fileexists(prima + ".franzen"))
+	{
+		o_b.primaparte= true;
+		o_b.franzen	  = true;
+	}
+	if (fileexists(o_b.indice))
+		o_b.indicefisico= o_b.indice;
+	else if (fileexists(o_b.indice + ".franzen"))
+		o_b.indicefisico= o_b.indice + ".franzen";
+	o_b.conregistro= fileexists(o_b.registro);
+	return o_b.buono();
+}
+
+/*
+	66.5a: the line of a part in a _backup.txt, made while the part is written (Jidac::calcolifinali makes it reading
+	the file again: the same strings). The hash of the list: MD5, XXH3, ZETA (zzzz, the XXHash64 from the byte 104,
+	wwww, the CRC-32 of all); the QUICK (XXHash64 of all below 64 KB, else 16 KB at the start, in the middle, at the end)
+*/
+class franzrigahash
+{
+  public:
+	franzrigahash() : m_totale(0), m_pos(0), m_lista(NULL), m_crc(NULL), m_zeta(NULL), m_quick(NULL) {}
+	~franzrigahash()
+	{
+		libera();
+	}
+	void   inizia(const string &i_algoritmo, int64_t i_totale);
+	void   aggiungi(const char *i_buf, int64_t i_n);
+	string hash(); /// as the line has it
+	string quick();
+	bool   attivo() const
+	{
+		return m_quick != NULL;
+	}
+
+  private:
+	void		   libera();
+	string		   m_algoritmo;
+	int64_t		   m_totale;
+	int64_t		   m_pos;
+	franz_do_hash *m_lista;
+	franz_do_hash *m_crc;
+	XXHash64	  *m_zeta;
+	XXHash64	  *m_quick;
+	franzrigahash(const franzrigahash &);
+	franzrigahash &operator=(const franzrigahash &);
+};
+void franzrigahash::libera()
+{
+	delete m_lista;
+	delete m_crc;
+	delete m_zeta;
+	delete m_quick;
+	m_lista= NULL;
+	m_crc  = NULL;
+	m_zeta = NULL;
+	m_quick= NULL;
+}
+void franzrigahash::inizia(const string &i_algoritmo, int64_t i_totale)
+{
+	libera();
+	m_algoritmo= i_algoritmo;
+	m_totale   = i_totale;
+	m_pos	   = 0;
+	if (m_algoritmo == "ZETA")
+	{
+		m_zeta= new XXHash64(0);
+		m_crc = new franz_do_hash("CRC-32");
+		m_crc->init();
+	}
+	else
+	{
+		m_lista= new franz_do_hash(m_algoritmo);
+		m_lista->init();
+	}
+	m_quick= new XXHash64(0);
+}
+/// the bytes of [i_da, i_a) in this piece, that begins at i_pos
+static void franzrigahash_pezzo(XXHash64 *io_h, const char *i_buf, int64_t i_pos, int64_t i_n, int64_t i_da, int64_t i_a)
+{
+	const int64_t inizio= (i_pos > i_da) ? i_pos : i_da;
+	const int64_t fine	= ((i_pos + i_n) < i_a) ? (i_pos + i_n) : i_a;
+	if (fine > inizio)
+		io_h->add(i_buf + (inizio - i_pos), (uint64_t)(fine - inizio));
+}
+void franzrigahash::aggiungi(const char *i_buf, int64_t i_n)
+{
+	if ((i_n <= 0) || (m_quick == NULL))
+		return;
+	for (int64_t fatti= 0; fatti < i_n;)
+	{
+		const int n= (int)(((i_n - fatti) > (1 << 30)) ? (1 << 30) : (i_n - fatti));
+		if (m_lista)
+			m_lista->update((char *)i_buf + fatti, n);
+		if (m_crc)
+			m_crc->update((char *)i_buf + fatti, n);
+		fatti+= n;
+	}
+	if (m_zeta)
+		franzrigahash_pezzo(m_zeta, i_buf, m_pos, i_n, 104, INT64_MAX);
+	if (m_totale < 65536)
+		m_quick->add(i_buf, (uint64_t)i_n);
+	else
+	{
+		franzrigahash_pezzo(m_quick, i_buf, m_pos, i_n, 0, 16384);
+		franzrigahash_pezzo(m_quick, i_buf, m_pos, i_n, m_totale / 2, m_totale / 2 + 16384);
+		franzrigahash_pezzo(m_quick, i_buf, m_pos, i_n, m_totale - 16384, m_totale);
+	}
+	m_pos+= i_n;
+}
+string franzrigahash::hash()
+{
+	if (m_pos != m_totale)
+		return "";
+	if (m_algoritmo == "ZETA")
+	{
+		const string zeta= (m_totale < 104 + 32) ? string("0000000000000000") : bin2hex_64(m_zeta->hash());
+		return "zzzz" + zeta + "wwww" + m_crc->finalize();
+	}
+	return (m_lista != NULL) ? m_lista->finalize() : string("");
+}
+string franzrigahash::quick()
+{
+	return ((m_quick != NULL) && (m_pos == m_totale)) ? bin2hex_64(m_quick->hash()) : string("");
+}
+/// the same, from a file on the disk (a franzen file: its bytes come out of franzcri, they are not seen here)
+static string franzrigahash_file(const string &i_algoritmo, const string &i_file, string &o_quick)
+{
+	const int64_t inizio= mtime();
+	const int64_t grande= prendidimensionefile(i_file.c_str());
+	franz_do_hash quick("QUICK");
+	o_quick= quick.filehash(0, i_file, false, inizio, grande);
+	if (i_algoritmo == "ZETA")
+	{
+		franz_do_hash zeta("ZETA");
+		franz_do_hash crc("CRC-32");
+		const string  z= zeta.filehash(0, i_file, false, inizio, grande);
+		const string  c= crc.filehash(0, i_file, false, inizio, grande);
+		return ((z == "") || (c == "")) ? string("") : "zzzz" + z + "wwww" + c;
+	}
+	franz_do_hash lista(i_algoritmo);
+	return lista.filehash(0, i_file, false, inizio, grande);
+}
+
+/// 66.5a: a line of a _backup.txt (Jidac::calcolifinali writes them): "hash txt|[size] <quick> $date$ name"
+struct franzriga
+{
+	string	testo;	/// as it is (without its end of line)
+	bool	parte;	/// it is the line of a part (else: kept as it is)
+	string	hash;
+	int64_t dim;
+	string	quick;
+	string	data;
+	string	nome;	/// as written in it
+	int		numero; /// the part, 0 not known
+	franzriga() : parte(false), dim(-1), numero(0) {}
+};
+/// the number of a part (x_00000003.zpaq or its .franzen) of the name i_modello (x_????????.zpaq, the name only): by
+/// its digits at the end, as testbackup (getpartnumber) takes them, whatever comes before (a set renamed). i_stretto:
+/// what comes before too (a part of this set, not of another one)
+static int franzriga_numero(const string &i_modello, const string &i_nome, bool i_stretto= false)
+{
+	string nome= extractfilename(i_nome);
+	if (franzfinisce(nome, ".franzen"))
+		nome= nome.substr(0, nome.size() - 8);
+	const size_t primo= i_modello.find('?');
+	const size_t ultimo= i_modello.find_last_of('?');
+	if (primo == string::npos)
+		return 0;
+	for (size_t i= primo; i <= ultimo; i++)
+		if (i_modello[i] != '?') /// ? here and there: no
+			return 0;
+	const string   coda	 = i_modello.substr(ultimo + 1);
+	const size_t   cifre = ultimo - primo + 1;
+	const size_t   prima = (primo > 0) ? 1 : 0;
+	if ((nome.size() < cifre + coda.size() + prima) || (!franzfinisce(nome, coda)))
+		return 0;
+	const size_t inizio= nome.size() - coda.size() - cifre;
+	if (prima > 0)
+	{
+#ifdef _WIN32
+		if (tolower((unsigned char)nome[inizio - 1]) != tolower((unsigned char)i_modello[primo - 1]))
+#else
+		if (nome[inizio - 1] != i_modello[primo - 1])
+#endif
+			return 0;
+	}
+	if (i_stretto && ((nome.size() != i_modello.size()) || (!franzfinisce(i_modello.substr(0, primo), nome.substr(0, primo)))))
+		return 0;
+	int numero= 0;
+	for (size_t i= inizio; i < inizio + cifre; i++)
+	{
+		if (!isdigit((unsigned char)nome[i]))
+			return 0;
+		numero= numero * 10 + (nome[i] - '0');
+	}
+	return numero;
+}
+/// the registry: its first line ("$zpaqfranz backupfile|2|MD5|date|archive") and the others. false: not a registry
+static bool franzriga_leggi(const string &i_file, const string &i_modello, string &o_testa, string &o_algoritmo, vector<franzriga> &o_righe)
+{
+	o_testa		= "";
+	o_algoritmo = "";
+	o_righe.clear();
+	FILE *f= freadopen(i_file.c_str());
+	if (f == NULL)
+		return false;
+	std::vector<char> buffer(65536);
+	bool			  prima= true;
+	bool			  buono= false;
+	while (fgets(&buffer[0], (int)buffer.size(), f))
+	{
+		string linea= &buffer[0];
+		while ((linea != "") && ((linea[linea.size() - 1] == '\n') || (linea[linea.size() - 1] == '\r')))
+			linea.erase(linea.size() - 1);
+		if (prima)
+		{
+			prima= false;
+			if (linea.compare(0, 22, "$zpaqfranz backupfile|") != 0)
+				break;
+			buono  = true;
+			o_testa= linea;
+			o_algoritmo= "MD5"; /// as calcolifinali: MD5 unless the first line says another one
+			if (linea.find("|XXH3|") != string::npos)
+				o_algoritmo= "XXH3";
+			if (linea.find("|ZETA|") != string::npos)
+				o_algoritmo= "ZETA";
+			continue;
+		}
+		franzriga r;
+		r.testo				  = linea;
+		const size_t aperta	  = linea.find("|[");
+		const size_t chiusa	  = (aperta == string::npos) ? string::npos : linea.find("] <", aperta);
+		const size_t finequick= (chiusa == string::npos) ? string::npos : linea.find("> $", chiusa);
+		const size_t nome	  = (finequick == string::npos) ? string::npos : linea.find("$ ", finequick + 3);
+		if (nome != string::npos)
+		{
+			for (size_t i= 0; (i < linea.size()) && isalnum((unsigned char)linea[i]); i++)
+				r.hash+= linea[i];
+			bool	cifre= false;
+			int64_t n	 = 0;
+			for (size_t i= aperta + 2; i < chiusa; i++)
+				if (isdigit((unsigned char)linea[i]))
+				{
+					n	 = n * 10 + (linea[i] - '0');
+					cifre= true;
+				}
+			r.dim	= cifre ? n : -1;
+			r.quick = linea.substr(chiusa + 3, finequick - chiusa - 3);
+			r.data	= linea.substr(finequick + 3, nome - finequick - 3);
+			r.nome	= linea.substr(nome + 2);
+			string fisico= r.nome;
+			myreplaceall(fisico, "\\", "/");
+			r.numero= franzriga_numero(i_modello, fisico);
+			r.parte = (r.numero > 0);
+		}
+		o_righe.push_back(r);
+	}
+	const bool letto= (ferror(f) == 0);
+	fclose(f);
+	return buono && letto;
+}
+/// the line of a part, as calcolifinali writes it
+static string franzriga_scrivi(const string &i_hash, int64_t i_dim, const string &i_quick, const string &i_data, const string &i_nome)
+{
+	char dim[40];
+	snprintf(dim, sizeof(dim), "%21s", migliaia(i_dim));
+	return stringtolower(i_hash) + " |[" + dim + "] <" + i_quick + "> $" + i_data + "$ " + i_nome + "\r\n";
+}
+
+/// 66.5a: a file read from its start to its end: as it is on the disk, or the data inside a franzen file
+class franzpwlettore
+{
+  public:
+	franzpwlettore() : m_f(NULL), m_dati(0), m_pos(0)
+#ifndef NOFRANZEN
+					   ,
+					   m_fz(NULL)
+#endif
+	{
+	}
+	~franzpwlettore()
+	{
+		chiudi();
+	}
+	/// i_franzen: the password of the franzen file ("": a file as it is)
+	bool apri(const string &i_nome, const string &i_franzen)
+	{
+		chiudi();
+		m_pos= 0;
+		if (i_franzen == "")
+		{
+			m_f= cri_fopen(i_nome.c_str(), "rb");
+			if (m_f == NULL)
+				return false;
+			m_dati= prendidimensionefile(i_nome.c_str());
+			return m_dati >= 0;
+		}
+#ifndef NOFRANZEN
+		m_fz= new franzcri(i_franzen.c_str(), i_franzen.length());
+		if (!m_fz->open(i_nome.c_str(), false, true)) /// (read only: a source is never written)
+		{
+			delete m_fz;
+			m_fz= NULL;
+			return false;
+		}
+		m_dati= (int64_t)m_fz->get_file_data_size();
+		return true;
+#else
+		return false;
+#endif
+	}
+	int64_t dati() const
+	{
+		return m_dati;
+	}
+	/// the next i_n bytes
+	bool leggi(char *o_buf, int i_n)
+	{
+		if (i_n <= 0)
+			return true;
+		if (m_pos + i_n > m_dati)
+			return false;
+#ifndef NOFRANZEN
+		if (m_fz != NULL)
+		{
+			if (!m_fz->read_at_to(o_buf, (size_t)i_n, (uint64_t)m_pos))
+				return false;
+			m_pos+= i_n;
+			return true;
+		}
+#endif
+		if ((m_f == NULL) || (fread(o_buf, 1, (size_t)i_n, m_f) != (size_t)i_n))
+			return false;
+		m_pos+= i_n;
+		return true;
+	}
+	void chiudi()
+	{
+		if (m_f != NULL)
+			fclose(m_f);
+		m_f= NULL;
+#ifndef NOFRANZEN
+		if (m_fz != NULL)
+		{
+			m_fz->close();
+			delete m_fz;
+		}
+		m_fz= NULL;
+#endif
+	}
+
+  private:
+	FILE   *m_f;
+	int64_t m_dati;
+	int64_t m_pos;
+#ifndef NOFRANZEN
+	franzcri *m_fz;
+#endif
+	franzpwlettore(const franzpwlettore &);
+	franzpwlettore &operator=(const franzpwlettore &);
+};
+/// 66.5a: a new file, as it is or a franzen file (with the salt of the others of the set: one key for all)
+class franzpwscrittore
+{
+  public:
+	franzpwscrittore() : m_f(NULL), m_bene(true)
+#ifndef NOFRANZEN
+						 ,
+						 m_fz(NULL), m_rottiprima(0)
+#endif
+	{
+	}
+	~franzpwscrittore()
+	{
+		(void)chiudi();
+	}
+	bool apri(const string &i_nome, const string &i_franzen, bool i_aes, const unsigned char *i_sale)
+	{
+		m_bene= true;
+		if (i_franzen == "")
+		{
+			m_f= cri_fopen(i_nome.c_str(), "wb");
+			return m_f != NULL;
+		}
+#ifndef NOFRANZEN
+		m_rottiprima= g_franzen_scrittirotti;
+		m_fz		= new franzcri(i_franzen.c_str(), i_franzen.length(), 0, 0, 0, CRYPTO_PWHASH_ALG_DEFAULT, i_aes);
+		if (i_sale != NULL)
+			m_fz->usa_sale(i_sale);
+		if (!m_fz->open(i_nome.c_str(), true))
+		{
+			delete m_fz;
+			m_fz= NULL;
+			return false;
+		}
+		return true;
+#else
+		(void)i_aes;
+		(void)i_sale;
+		return false;
+#endif
+	}
+	bool scrivi(const char *i_buf, int i_n)
+	{
+		if (i_n <= 0)
+			return m_bene;
+#ifndef NOFRANZEN
+		if (m_fz != NULL)
+		{
+			if (!m_fz->write(i_buf, (size_t)i_n))
+				m_bene= false;
+			return m_bene;
+		}
+#endif
+		if ((m_f == NULL) || (fwrite(i_buf, 1, (size_t)i_n, m_f) != (size_t)i_n))
+			m_bene= false;
+		return m_bene;
+	}
+	/// false: something did not get to the disk (media full...)
+	bool chiudi()
+	{
+		if (m_f != NULL)
+		{
+			if (fflush(m_f) != 0)
+				m_bene= false;
+			if (fclose(m_f) != 0)
+				m_bene= false;
+			m_f= NULL;
+		}
+#ifndef NOFRANZEN
+		if (m_fz != NULL)
+		{
+			m_fz->close();
+			delete m_fz;
+			m_fz= NULL;
+			if (g_franzen_scrittirotti != m_rottiprima)
+				m_bene= false;
+		}
+#endif
+		return m_bene;
+	}
+
+  private:
+	FILE *m_f;
+	bool  m_bene;
+#ifndef NOFRANZEN
+	franzcri *m_fz;
+	int64_t	  m_rottiprima;
+#endif
+	franzpwscrittore(const franzpwscrittore &);
+	franzpwscrittore &operator=(const franzpwscrittore &);
+};
+
+/// 66.5a: the encryption of a stream (the parts one after the other, or the index of a backup)
+struct franzpwflusso
+{
+	libzpaq::AES_CTR *vecchio;	/// NULL: not decrypted (no AES, or its AES copied as it is)
+	libzpaq::AES_CTR *nuovo;	/// NULL: not encrypted
+	char			  sale[32]; /// of nuovo: the first 32 bytes of the output stream
+	int64_t			  p;		/// where the next byte is, in the source stream
+	int64_t			  q;		/// and in the output one
+	franzpwflusso() : vecchio(NULL), nuovo(NULL), p(0), q(0)
+	{
+		memset(sale, 0, sizeof(sale));
+	}
+	~franzpwflusso()
+	{
+		delete vecchio;
+		delete nuovo;
+	}
+	void daccapo()
+	{
+		p= 0;
+		q= 0;
+	}
+
+  private:
+	franzpwflusso(const franzpwflusso &);
+	franzpwflusso &operator=(const franzpwflusso &);
+};
+/// 66.5a: a file of the source and the one of the output that is made of it: a part, or the index
+struct franzpwfile
+{
+	string		  sorgente;	   /// on the disk
+	bool		  franzen;	   /// the source is a franzen file
+	string		  uscita;	   /// on the disk, at the end
+	string		  temporaneo;  /// written as this, renamed at the end
+	string		  nomeriga;	   /// its name in the registry of the output
+	int			  numero;	   /// the part, 0: the index
+	int64_t		  dati;		   /// of the source (of a franzen file: the ones inside)
+	int64_t		  dimuscita;   /// the output on the disk
+	string		  hashsorgente; /// the source as it is on the disk, with the hash of the registry ("" not made)
+	string		  quicksorgente;
+	string		  hashuscita; /// the output, for its line
+	string		  quickuscita;
+	XXH128_hash_t contenuto; /// -verify: what is between the two encryptions
+	bool		  saltato;	 /// not copied (a franzen part not finished, the last one)
+	franzpwfile() : franzen(false), numero(0), dati(0), dimuscita(0), saltato(false)
+	{
+		contenuto.low64 = 0;
+		contenuto.high64= 0;
+	}
+};
+/// the start of a stream (its first file): with AES or not (a zpaq archive begins with 7kSt or zPQ), and its salt
+static bool franzpw_inizio(const string &i_file, const string &i_franzen, bool &o_aes, char *o_sale, int64_t &o_dati)
+{
+	o_aes = false;
+	o_dati= 0;
+	franzpwlettore l;
+	if (!l.apri(i_file, i_franzen))
+		return false;
+	o_dati= l.dati();
+	char	  testa[36];
+	const int n= (l.dati() < (int64_t)sizeof(testa)) ? (int)l.dati() : (int)sizeof(testa);
+	if ((n < 4) || (!l.leggi(testa, n)))
+		return false;
+	o_aes= !is_buffer_zpaq(testa, 4);
+	if (o_aes)
+	{
+		if (n < 32)
+			return false;
+		memcpy(o_sale, testa, 32);
+	}
+	return true;
+}
+/// the AES of a stream with the key i_chiave (the hash of -key, -key2) and its salt
+static libzpaq::AES_CTR *franzpw_aes(const char *i_chiave, const char *i_sale)
+{
+	char chiave[32];
+	libzpaq::stretchKey(chiave, i_chiave, i_sale);
+	libzpaq::AES_CTR *aes= new libzpaq::AES_CTR(chiave, 32, i_sale);
+	memset(chiave, 0, sizeof(chiave));
+	return aes;
+}
+/// is this the right key for the stream that begins in i_file (a zpaq archive after the salt)? true if it cannot be
+/// told (32 bytes, the salt only)
+static bool franzpw_chiavegiusta(const string &i_file, const string &i_franzen, libzpaq::AES_CTR *i_aes)
+{
+	franzpwlettore l;
+	char		   testa[36];
+	if ((!l.apri(i_file, i_franzen)) || (l.dati() < 32))
+		return false;
+	if (l.dati() < 36)
+		return true;
+	if (!l.leggi(testa, 36))
+		return false;
+	i_aes->encrypt(testa + 32, 4, 32);
+	return is_buffer_zpaq(testa + 32, 4);
+}
+/*
+	66.5a: one file of the source into its output, the encryption of the stream changed (io_fl: where the stream is,
+	the salt at its start taken away or put). i_algoritmo: the hash of the registry ("" none): of the source as it is
+	(to check it against its line) and of the output (its new line), while they are read and written
+*/
+static bool franzpw_copia(franzpwfile &io_f, franzpwflusso &io_fl, const string &i_franzenvecchia, const string &i_franzennuova, bool i_aesfuori,
+						  const unsigned char *i_salefranzen, const string &i_algoritmo, std::vector<char> &io_buf, int64_t &io_fatti, int64_t i_totali, int64_t i_inizio)
+{
+	franzpwlettore l;
+	if (!l.apri(io_f.sorgente, io_f.franzen ? i_franzenvecchia : string("")))
+	{
+		eol();
+		myprintf("46701! Cannot open <<%Z>>%s\n", io_f.sorgente.c_str(), io_f.franzen ? " (wrong -franzen? damaged?)" : "");
+		return false;
+	}
+	io_f.dati= l.dati();
+	franzpwscrittore s;
+	if (!s.apri(io_f.temporaneo, i_franzennuova, i_aesfuori, i_salefranzen))
+	{
+		eol();
+		myprintf("46702! Cannot create <<%Z>>\n", io_f.temporaneo.c_str());
+		return false;
+	}
+	const bool togli = (io_fl.vecchio != NULL) && (io_fl.p == 0); /// the salt of the source: read, not written
+	const bool metti = (io_fl.nuovo != NULL) && (io_fl.q == 0);   /// the new one
+	int64_t	   resto = l.dati();
+	if (togli && (resto < 32))
+	{
+		eol();
+		myprintf("46703! <<%Z>> is shorter than the salt of AES\n", io_f.sorgente.c_str());
+		return false;
+	}
+	const int64_t  fuori= resto - (togli ? 32 : 0) + (metti ? 32 : 0);
+	franzrigahash  hs;
+	franzrigahash  hu;
+	if ((i_algoritmo != "") && (!io_f.franzen))
+		hs.inizia(i_algoritmo, resto);
+	if ((i_algoritmo != "") && (i_franzennuova == ""))
+		hu.inizia(i_algoritmo, fuori);
+	XXH3_state_t stato;
+	(void)XXH3_128bits_reset(&stato);
+	bool bene= true;
+	if (togli)
+	{
+		char sale[32];
+		bene= l.leggi(sale, 32);
+		if (bene)
+			hs.aggiungi(sale, 32);
+		io_fl.p= 32;
+		resto-= 32;
+		io_fatti+= 32;
+	}
+	if (bene && metti)
+	{
+		bene= s.scrivi(io_fl.sale, 32);
+		hu.aggiungi(io_fl.sale, 32);
+		io_fl.q= 32;
+	}
+	while (bene && (resto > 0))
+	{
+		const int n= (int)((resto < (int64_t)io_buf.size()) ? resto : (int64_t)io_buf.size());
+		if (!l.leggi(&io_buf[0], n))
+		{
+			eol();
+			myprintf("46704! Cannot read <<%Z>> at %s\n", io_f.sorgente.c_str(), migliaia(l.dati() - resto));
+			bene= false;
+			break;
+		}
+		hs.aggiungi(&io_buf[0], n);
+		if (io_fl.vecchio)
+			io_fl.vecchio->encrypt(&io_buf[0], n, io_fl.p);
+		if (flagverify)
+			(void)XXH3_128bits_update(&stato, &io_buf[0], n);
+		if (io_fl.nuovo)
+			io_fl.nuovo->encrypt(&io_buf[0], n, io_fl.q);
+		if (!s.scrivi(&io_buf[0], n))
+		{
+			eol();
+			myprintf("46705! Cannot write <<%Z>> (media full?)\n", io_f.temporaneo.c_str());
+			bene= false;
+			break;
+		}
+		hu.aggiungi(&io_buf[0], n);
+		io_fl.p+= n;
+		io_fl.q+= n;
+		resto-= n;
+		io_fatti+= n;
+		if (!flagnoeta)
+			myavanzamentoby1sec(io_fatti, i_totali, i_inizio);
+	}
+	if (flagmemzero)
+		memset(&io_buf[0], 0, io_buf.size());
+	l.chiudi();
+	if (!s.chiudi())
+	{
+		if (bene)
+		{
+			eol();
+			myprintf("46705! Cannot write <<%Z>> (media full?)\n", io_f.temporaneo.c_str());
+		}
+		bene= false;
+	}
+	if (!bene)
+		return false;
+	io_f.contenuto= XXH3_128bits_digest(&stato);
+	io_f.dimuscita= prendidimensionefile(io_f.temporaneo.c_str());
+	if (hs.attivo())
+	{
+		io_f.hashsorgente = hs.hash();
+		io_f.quicksorgente= hs.quick();
+	}
+	if (hu.attivo())
+	{
+		io_f.hashuscita = hu.hash();
+		io_f.quickuscita= hu.quick();
+		if (io_f.dimuscita != fuori)
+		{
+			eol();
+			myprintf("46706! <<%Z>> is %s bytes, %s expected\n", io_f.temporaneo.c_str(), migliaia(io_f.dimuscita), migliaia2(fuori));
+			return false;
+		}
+	}
+	return true;
+}
+/// -verify: the output read back, decrypted, against what was written (the XXH3 of what is between the encryptions)
+static bool franzpw_rileggi(const franzpwfile &i_f, franzpwflusso &io_fl, const string &i_franzennuova, std::vector<char> &io_buf)
+{
+	franzpwlettore l;
+	if (!l.apri(i_f.temporaneo, i_franzennuova))
+		return false;
+	int64_t resto= l.dati();
+	if ((io_fl.nuovo != NULL) && (io_fl.q == 0))
+	{
+		char sale[32];
+		if ((resto < 32) || (!l.leggi(sale, 32)) || memcmp(sale, io_fl.sale, 32))
+			return false;
+		io_fl.q= 32;
+		resto-= 32;
+	}
+	XXH3_state_t stato;
+	(void)XXH3_128bits_reset(&stato);
+	while (resto > 0)
+	{
+		const int n= (int)((resto < (int64_t)io_buf.size()) ? resto : (int64_t)io_buf.size());
+		if (!l.leggi(&io_buf[0], n))
+			return false;
+		if (io_fl.nuovo)
+			io_fl.nuovo->encrypt(&io_buf[0], n, io_fl.q);
+		(void)XXH3_128bits_update(&stato, &io_buf[0], n);
+		io_fl.q+= n;
+		resto-= n;
+	}
+	if (flagmemzero)
+		memset(&io_buf[0], 0, io_buf.size());
+	const XXH128_hash_t h= XXH3_128bits_digest(&stato);
+	return (h.low64 == i_f.contenuto.low64) && (h.high64 == i_f.contenuto.high64);
+}
+int			  myrename(string sfrom, string sto);
+static string multipartoltre(const string &i_archivio, unsigned int i_parti);
+static bool	  franz_qualefile(const string &i_nome, uint64_t &o_volume, uint64_t &o_file, uint64_t &o_nomi);
+/// the files of the folder of i_modello (x_????.zpaq) that are its parts, as they are and as franzen files
+static void franzpw_partiesistenti(const string &i_modello, vector<string> &o_file)
+{
+	o_file.clear();
+	const string cartella= extractfilepath(i_modello);
+	const string nome	 = extractfilename(i_modello);
+	vector<string> candidati;
+	listfiles(cartella == "" ? "./" : cartella, prendiestensione(nome), false, &candidati); /// (Windows: *.ext)
+	listfiles(cartella == "" ? "./" : cartella, "franzen", false, &candidati);
+	for (size_t i= 0; i < candidati.size(); i++)
+	{
+		const string c= extractfilename(candidati[i]);
+		if (franzriga_numero(nome, c, true) > 0)
+			o_file.push_back(cartella + c);
+	}
+}
+/// the name of the output: -to a folder (ending with /, or there) is the name of the source in it
+static string franzpw_cartella(const string &i_to, const string &i_nomesorgente)
+{
+	if (i_to == "")
+		return i_to;
+	if ((i_to[i_to.size() - 1] == '/') || direxists(i_to))
+		return includetrailingbackslash(i_to) + extractfilename(i_nomesorgente);
+	return i_to;
+}
+/// a multipart output: -to with its ? as it is, without them the ? of the source after it (x_????.zpaq -to z:/y =>
+/// z:/y_????.zpaq)
+static string franzpw_nomemulti(const string &i_sorgente, string i_to)
+{
+	if (franzfinisce(i_to, ".franzen"))
+		i_to= i_to.substr(0, i_to.size() - 8);
+	if (i_to.find('?') == string::npos)
+	{
+		const string nome = extractfilename(i_sorgente);
+		size_t		 primo= nome.find('?');
+		if ((primo > 0) && (strchr("_-. ", nome[primo - 1]) != NULL))
+			primo--;
+		if (franzfinisce(i_to, ".zpaq"))
+			i_to= i_to.substr(0, i_to.size() - 5);
+		i_to+= nome.substr(primo);
+	}
+	const size_t barra= i_to.find_last_of('/');
+	if (i_to.find('.', (barra == string::npos) ? 0 : barra + 1) == string::npos)
+		i_to+= ".zpaq";
+	return i_to;
+}
+/// the -key2 . (no AES in the output) is the hash of a .
+static bool franzpw_punto(const char *i_chiave)
+{
+	if (i_chiave == NULL)
+		return false;
+	libzpaq::SHA256 sha256;
+	sha256.put('.');
+	return memcmp(i_chiave, sha256.result(), 32) == 0;
+}
+/*
+	66.5c: the pid of the backup that password or makebackup writes (x_00000000.pid, as backup has it). A pid there (a
+	backup that runs, or one that died: as for backup, -space goes on all the same) stops them before anything is
+	written; while they write, theirs stops a backup there (and another password or makebackup). Deleted at the end,
+	however it ends (a control-C: g_pidname)
+*/
+struct franzpwpid
+{
+	string nome;
+	franzpwpid() {}
+	~franzpwpid()
+	{
+		if (nome == "")
+			return;
+		if (fileexists(nome))
+			(void)delete_file(nome.c_str());
+		if (g_pidname == nome)
+			g_pidname= "";
+	}
+	bool prendi(const string &i_pid, const char *i_comando)
+	{
+		if (flagnopid)
+			return true;
+		if ((!flagspace) && fileexists(i_pid))
+		{
+			vector<string> righe;
+			if (readfiletoarray(i_pid, righe))
+				for (size_t i= 0; i < righe.size(); i++)
+					myprintf("02707: PID %03d %Z\n", (int)i, righe[i].c_str());
+			myprintf("46771! A backup seems to be running on the output (its pid <<%Z>>): nothing done (-space to go on all the same)\n", i_pid.c_str());
+			return false;
+		}
+		FILE *f= cri_fopen(i_pid.c_str(), "wb");
+		if (f == NULL)
+		{
+			myprintf("02812! cannot write on pid %Z (no writeable folder?)\n", i_pid.c_str());
+			return false;
+		}
+		fprintf(f, "Starting %s @ %s\n", i_comando, dateToString(true, now()).c_str());
+		fclose(f);
+		nome	 = i_pid;
+		g_pidname= i_pid;
+		return true;
+	}
+
+  private:
+	franzpwpid(const franzpwpid &);
+	franzpwpid &operator=(const franzpwpid &);
+};
+
+/// 66.5b: the source of password and makebackup, by itself: a single archive, a multipart (a name with ?), a backup
+/// (trovabackup). Its parts, one after the other (a hole: refused), of the same kind (franzen files or not); a franzen
+/// part not finished (no footer): the last one is left out (saltato), before others refused
+static const int FS_SINGOLO= 0;
+static const int FS_MULTI  = 1;
+static const int FS_BACKUP = 2;
+struct franzsorgente
+{
+	int					tipo;
+	franzbackup			bs;		  /// of a backup
+	string				nome;	  /// a single archive (x.zpaq: on the disk it can be its .franzen)
+	string				modello;  /// the parts: x_????.zpaq (not single)
+	string				registro; /// its registry ("" none)
+	string				indice;	  /// the index of a backup, on the disk ("" none)
+	vector<franzpwfile> lista;	  /// the parts
+	bool				franzen;  /// franzen files
+	franzsorgente() : tipo(FS_SINGOLO), franzen(false) {}
+};
+static bool franzsorgente_trova(const string &i_nome, franzsorgente &o_s)
+{
+	o_s						 = franzsorgente();
+	string			   sorgente= i_nome;
+	int				  &tipo	   = o_s.tipo;
+	franzbackup		  &bs	   = o_s.bs;
+	string			  &modello = o_s.modello;
+	string			  &registro= o_s.registro;
+	string			  &indice  = o_s.indice;
+	vector<franzpwfile> &lista = o_s.lista;
+	if (trovabackup(sorgente, bs))
+	{
+		tipo	= FS_BACKUP;
+		modello = bs.parti;
+		registro= bs.conregistro ? bs.registro : string("");
+		indice	= bs.indicefisico;
+	}
+	else if (sorgente.find('?') != string::npos)
+	{
+		tipo= FS_MULTI;
+		if (franzfinisce(sorgente, ".franzen"))
+			sorgente= sorgente.substr(0, sorgente.size() - 8);
+		const size_t barra= sorgente.find_last_of('/');
+		if (sorgente.find('.', (barra == string::npos) ? 0 : barra + 1) == string::npos)
+			sorgente+= ".zpaq";
+		modello			 = sorgente;
+		const string reg = extractfilepath(modello) + prendinomefileebasta(subpart(modello, 0)) + "_backup.txt";
+		if (fileexists(reg))
+			registro= reg;
+	}
+	if (tipo != FS_SINGOLO)
+	{
+		const string part0= subpart(modello, 0);
+		for (int i= 1;; i++)
+		{
+			const string parte= subpart(modello, i);
+			if ((i > 1) && (parte == part0))
+				break;
+			franzpwfile f;
+			f.numero= i;
+			if (fileexists(parte))
+				f.sorgente= parte;
+			else if (fileexists(parte + ".franzen"))
+			{
+				f.sorgente= parte + ".franzen";
+				f.franzen = true;
+			}
+			else
+				break;
+			lista.push_back(f);
+		}
+		if (lista.empty())
+		{
+			myprintf("46709! The first part of <<%Z>> is not there\n", modello.c_str());
+			return false;
+		}
+		const string oltre= (multipartoltre(modello, (unsigned)lista.size()) != "") ? multipartoltre(modello, (unsigned)lista.size()) : multipartoltre(modello + ".franzen", (unsigned)lista.size());
+		if (oltre != "")
+		{
+			myprintf("46710! The part %d of <<%Z>> is not there, and <<%Z>> comes after it: refused (nothing done)\n", (int)lista.size() + 1, modello.c_str(), oltre.c_str());
+			return false;
+		}
+	}
+	else
+	{
+		string	   nome	   = sorgente;
+		const bool franzato= franzfinisce(nome, ".franzen");
+		if (franzato)
+			nome= nome.substr(0, nome.size() - 8);
+		const size_t barra= nome.find_last_of('/');
+		if (nome.find('.', (barra == string::npos) ? 0 : barra + 1) == string::npos)
+			nome+= ".zpaq";
+		franzpwfile f;
+		f.numero= 1;
+		if (franzato && fileexists(nome + ".franzen"))
+		{
+			f.sorgente= nome + ".franzen";
+			f.franzen = true;
+		}
+		else if (franzato && fileexists(sorgente)) /// x.franzen: the archive is its franzen file
+		{
+			f.sorgente= sorgente;
+			f.franzen = true;
+		}
+		else if (fileexists(nome) && (!((g_franzen != "") && fileexists(nome + ".franzen")))) /// (-debug: both, with -franzen the franzen one)
+			f.sorgente= nome;
+		else if (fileexists(nome + ".franzen"))
+		{
+			f.sorgente= nome + ".franzen";
+			f.franzen = true;
+		}
+		else
+		{
+			myprintf("46711! <<%Z>> is not there\n", sorgente.c_str());
+			return false;
+		}
+		o_s.nome= nome;
+		lista.push_back(f);
+	}
+	const size_t nparti= lista.size();
+	for (size_t i= 0; i < nparti; i++)
+		if (lista[i].franzen != lista[0].franzen)
+		{
+			myprintf("46712! <<%Z>> and <<%Z>> are not of the same kind (one is a franzen file): refused\n", lista[0].sorgente.c_str(), lista[i].sorgente.c_str());
+			return false;
+		}
+	const bool sfranzen= lista[0].franzen;
+	o_s.franzen		   = sfranzen;
+	if ((tipo == FS_BACKUP) && (indice != "") && (franzfinisce(indice, ".franzen") != sfranzen))
+	{
+		myprintf("46712! <<%Z>> and <<%Z>> are not of the same kind (one is a franzen file): refused\n", lista[0].sorgente.c_str(), indice.c_str());
+		return false;
+	}
+#ifdef NOFRANZEN
+	if (sfranzen)
+	{
+		myprintf("03615! Franzen is not in this build (NOFRANZEN)\n");
+		return false;
+	}
+#endif
+	/// 65.25z17: a franzen part not finished (no footer: a run that died) cannot be read. The last one: left out, as the
+	/// next backup puts it aside. Before others: refused
+	if (sfranzen)
+		for (size_t i= 0; i < lista.size(); i++)
+		{
+#ifndef NOFRANZEN
+			if (franzcri::statofooter(lista[i].sorgente.c_str()) != 1)
+				continue;
+#endif
+			if ((i + 1 < lista.size()) || (i == 0))
+			{
+				myprintf("46714! <<%Z>> is a franzen file not finished (no footer), and %s: refused (nothing done)\n", lista[i].sorgente.c_str(), (i == 0) ? "it is the first part" : "there are parts after it");
+				return false;
+			}
+			color_yellow();
+			myprintf("46715$ <<%Z>> is a franzen file not finished (a run that died): it cannot be read, it is left out\n", lista[i].sorgente.c_str());
+			color_restore();
+			lista[i].saltato= true;
+		}
+
+	return true;
+}
+/*
+	66.5a: password on every kind of archive (the author: "copri tutti i casi"). The source is never touched: the
+	output is -to (it was the second name), of the same kind as the source, by itself:
+	- a single archive gives a single archive;
+	- a multipart (a name with ?, -chunk too) gives a multipart: -to with its ? as it is, without them the ? of the
+	  source after it (x_????.zpaq -to z:/y => z:/y_????.zpaq). Its registry (x_0000_backup.txt, 66.2k) is made again;
+	- a backup (the parts x_????????, the index, the _backup.txt) gives a backup: -to z:/y => y_????????.zpaq,
+	  y_00000000_backup.index, y_00000000_backup.txt.
+	Every part keeps its bytes, only the encryption changes: AES (-key the old one, -key2 the new one, -key2 . none,
+	without -key2 it is asked), Franzen (-franzen the old one, -franzen2 the new one, -franzen2 . none; on a source
+	without Franzen -franzen gives it, as before), both (FRENZEN). Only Franzen changed (-franzen2, or -franzen on a
+	source without it) and no -key2: the AES is copied as it is, no -key needed.
+	The AES of zpaq goes by the position in all the parts one after the other: decrypted and encrypted there, each part
+	keeps its size (the first one 32 bytes more, or less: the salt). A part cut (a full disk, 46347) stays as it is:
+	what can be read in the source can be read in the output, the same way. The index of a backup gets the salt of
+	the parts with its first byte changed, as add makes it. The _backup.txt: the hash, the QUICK and the size of the
+	new parts, made while they are written, the date of each line as it was. A part that is not as the registry of the
+	source says (damaged after it was written: the source is checked while it is read) keeps the hash of the source in
+	its line: testbackup says it on the output too.
+	Everything is written as .tmp, and renamed at the end: a run stopped in the middle leaves no archive that looks
+	good. Then the output is read (as t does, without the data) with the new passwords; -verify reads it all back
+*/
 int Jidac::setpassword()
 {
 	if (g_keyfile != "")
@@ -201001,76 +202453,143 @@ int Jidac::setpassword()
 		myprintf("54639! setpassword does not work with -keyfile\n");
 		return 2;
 	}
-	if (files.size() != 2)
+	if ((files.size() == 2) && tofiles.empty())
 	{
-		myprintf("00825! setpassword require exactly two file-parameters: source and destination\n");
+		myprintf("46707! password: the output is -to now (password z:/x.zpaq -to z:/y.zpaq): nothing done\n");
 		return 2;
 	}
-	/// 65.25z30: with -franzen a name with its .franzen is that file. It became x.zpaq.franzen.zpaq, not found
-	archive= files[0];
-	if ((!iszpaq(archive)) && ((g_franzen == "") || (!isfranzen(archive))))
-		archive+= ".zpaq";
-	repack= files[1];
-	if ((!iszpaq(repack)) && ((g_franzen == "") || (!isfranzen(repack))))
-		repack+= ".zpaq";
-	string part0= subpart(archive, 0);
-	if (part0 != archive)
+	if ((files.size() != 1) || (tofiles.size() != 1) || (tofiles[0] == ""))
 	{
-		myprintf("00826! so sorry, this seems a multipart archive, abort\n");
+		myprintf("00825! password wants the source and the output with -to (password z:/x.zpaq -to z:/y.zpaq)\n");
 		return 2;
 	}
-	/// 65.13n: -franzen2, the Franzen password: a branch of its own (the franzen file, not the archive inside)
-	if (g_franzen2 != "")
-		return setpassword_franzen();
-#ifdef NOAES
-	/// 65.20a: the rest is the AES key (-key -key2): not in this build
-	myprintf("03873! password: this build has no AES (NOAES), there is no AES password to set, change or remove\n");
-	return 2;
+	string sorgente	   = files[0];
+	string destinazione= tofiles[0];
+#ifdef _WIN32
+	myreplaceall(sorgente, "\\", "/");
+	myreplaceall(destinazione, "\\", "/");
 #endif
-	/// 65.13m: never an output on its own input (-force deleted the output = the source, before reading it)
-	if (stessoarchivio(archive, repack))
+	if ((sorgente.find('*') != string::npos) || (destinazione.find('*') != string::npos))
 	{
-		myprintf("03584! The output <<%Z>> is the source itself: refused (nothing done)\n", repack.c_str());
+		myprintf("46708! password: a multipart is named with ? (x_????.zpaq), not with *\n");
 		return 2;
 	}
-	if (!flagspace)
-		if (!saggiascrivibilitacartella(repack))
-		{
-			myprintf("00827! Cannot write on output %Z\n", repack.c_str());
-			myprintf("00828! Aborting. Use -space to bypass and enforcing\n");
-			return 2;
-		}
-	myprintf("\n\n");
-	myprintf("00829: Opening the source archive\n");
-	/// a wrong -key gives garbage: it was written all the same, and left there. Checked now
-	/// (as checkpassword does), before anything is written
+	if (version != DEFAULT_VERSION) /// 66.5c: every version is copied, the check at the end read up to -until only
 	{
-		InputArchive prova(archive.c_str());
-		char		 s[4]= {0};
-		const int	 nr	 = prova.read(s, 4);
-		if (nr > 0 && memcmp(s, "7kSt", 4) && (memcmp(s, "zPQ", 3) || s[3] < 1))
+		myprintf("46772! password copies all the versions: -until is not for it (nothing done)\n");
+		return 2;
+	}
+
+	/// what the source is, and its files
+	franzsorgente fs;
+	if (!franzsorgente_trova(sorgente, fs))
+		return 2;
+	const int		   tipo	   = fs.tipo;
+	const franzbackup &bs	   = fs.bs;
+	const string	  &modello = fs.modello;
+	const string	  &registro= fs.registro;
+	const string	  &indice  = fs.indice;
+	vector<franzpwfile> &lista = fs.lista;
+	const bool			sfranzen= fs.franzen;
+	const size_t		nparti	= lista.size();
+	if (tipo == FS_SINGOLO)
+		sorgente= fs.nome;
+	if (tipo == FS_BACKUP)
+	{
+		g_pidname= bs.base + "_00000000.pid";
+		const bool corre= (!flagspace) && isbackuprunning();
+		g_pidname		= ""; /// 66.5c: not this one, that is not mine (a control-C deleted it)
+		if (corre)
 		{
-			color_red();
-			myprintf("54642! Wrong key of the source (-key), or <<%Z>> is not a zpaq archive: nothing written\n", archive.c_str());
-			color_restore();
+			myprintf("46713! A backup seems to be running on <<%Z>> (-space to go on all the same)\n", bs.parti.c_str());
 			return 2;
 		}
 	}
-	/// -key2 . is the . of the prompt below: no password in the output. It was taken as the
-	/// one-character key "." (the hash is compared: the same for a . typed at the prompt of -key2)
-	bool senzapassword= false;
-	if (new_password != NULL)
+#ifdef NOFRANZEN
+	if ((g_franzen != "") || ((g_franzen2 != "") && (g_franzen2 != ".")))
 	{
-		libzpaq::SHA256 sha256;
-		sha256.put('.');
-		if (memcmp(new_password, sha256.result(), 32) == 0)
+		myprintf("03615! password: Franzen is not in this build (NOFRANZEN)\n");
+		return 2;
+	}
+#endif
+	/// the passwords. Franzen: of the source (asked if it is not given), of the output
+	if (sfranzen && (g_franzen == ""))
+	{
+		if (isInputRedirected())
 		{
-			new_password = NULL;
-			senzapassword= true;
-			myprintf("54641: -key2 . => password in output removed\n");
+			myprintf("46716! <<%Z>> is a franzen file: -franzen is needed (it can be typed only on a terminal)\n", lista[0].sorgente.c_str());
+			return 2;
+		}
+		g_franzen= mygetpasswordblind("Enter Franzen password: ", "-franzen");
+		if (g_franzen == "")
+		{
+			myprintf("46716! <<%Z>> is a franzen file: -franzen is needed\n", lista[0].sorgente.c_str());
+			return 2;
 		}
 	}
-	if ((new_password == NULL) && (!senzapassword))
+	const string franzenvecchia= sfranzen ? g_franzen : string("");
+	string		 franzennuova;
+	if (g_franzen2 == ".")
+		franzennuova= "";
+	else if (g_franzen2 != "")
+		franzennuova= g_franzen2;
+	else
+		franzennuova= g_franzen; /// the one of the source; on a source without Franzen, -franzen gives it (as before)
+	const bool cambiafranzen= (franzennuova != franzenvecchia);
+
+	/// AES: what the source is (the first part says: a zpaq archive begins with 7kSt or zPQ, else the salt of AES)
+	bool	saes= false;
+	char	salevecchio[32];
+	char	saleindice[32];
+	memset(salevecchio, 0, sizeof(salevecchio));
+	memset(saleindice, 0, sizeof(saleindice));
+	int64_t primidati= 0;
+	if (!franzpw_inizio(lista[0].sorgente, franzenvecchia, saes, salevecchio, primidati))
+	{
+		color_red();
+		if (sfranzen)
+			myprintf("03605! Cannot open <<%Z>> with -franzen (wrong password? damaged?): nothing written\n", lista[0].sorgente.c_str());
+		else
+			myprintf("46717! <<%Z>> cannot be read, or it is too short to be an archive: nothing written\n", lista[0].sorgente.c_str());
+		color_restore();
+		return 2;
+	}
+	bool iaes= false;
+	if (indice != "")
+	{
+		int64_t datiindice= 0;
+		if (!franzpw_inizio(indice, franzenvecchia, iaes, saleindice, datiindice))
+		{
+			myprintf("46718! The index <<%Z>> cannot be read%s: nothing written\n", indice.c_str(), sfranzen ? " (wrong -franzen?)" : "");
+			return 2;
+		}
+		if (iaes != saes)
+		{
+			myprintf("46719! The index <<%Z>> is %s, the parts are %s: refused (nothing done)\n", indice.c_str(), iaes ? "AES" : "not AES", saes ? "AES" : "not AES");
+			return 2;
+		}
+	}
+	/// the AES of the output: -key2 X another key, -key2 . none. Without: as the source if only Franzen changes, else asked
+	const bool punto= franzpw_punto(new_password);
+	bool	   oaes = false;
+	bool	   cambiaaes;
+	if (punto)
+	{
+		myprintf("54641: -key2 . => password in output removed\n");
+		oaes	 = false;
+		cambiaaes= saes;
+	}
+	else if (new_password != NULL)
+	{
+		oaes	 = true;
+		cambiaaes= true;
+	}
+	else if (cambiafranzen || (g_franzen2 != "")) /// 66.5c: -franzen2 given (the same password too): the AES as it is
+	{
+		oaes	 = saes;
+		cambiaaes= false;
+	}
+	else
 	{
 		if (isInputRedirected())
 		{
@@ -201080,14 +202599,18 @@ int Jidac::setpassword()
 			return 2;
 		}
 		myprintf("00832: New password (-key2) empty, enter . for NO password\n");
-		string spassword= mygetpasswordblind("", "-key2");
-		if (spassword == ".")
-			myprintf("00833: password in output removed\n");
-		else if (spassword == "") /// 65.13m: an Enter by mistake was an output with no password at all
+		const string spassword= mygetpasswordblind("", "-key2");
+		if (spassword == "") /// 65.13m: an Enter by mistake was an output with no password at all
 		{
 			myprintf("\n");
 			myprintf("03588! No new password entered (. to remove it): nothing done\n");
 			return 2;
+		}
+		if (spassword == ".")
+		{
+			myprintf("00833: password in output removed\n");
+			oaes	 = false;
+			cambiaaes= saes;
 		}
 		else
 		{
@@ -201098,263 +202621,1455 @@ int Jidac::setpassword()
 				myprintf("51852! You must enter the exact password TWICE\n");
 				return 2;
 			}
-			if (spassword != "")
+			libzpaq::SHA256 sha256;
+			for (unsigned int i= 0; i < spassword.size(); i++)
+				sha256.put(spassword[i]);
+			memcpy(new_password_string, sha256.result(), 32);
+			new_password= new_password_string;
+			oaes		= true;
+			cambiaaes	= true;
+		}
+	}
+	if (!cambiaaes)
+		oaes= saes;
+#ifdef NOAES
+	if (cambiaaes)
+	{
+		/// 65.20a: the AES key (-key -key2): not in this build
+		myprintf("03873! password: this build has no AES (NOAES), there is no AES password to set, change or remove\n");
+		return 2;
+	}
+#endif
+	/// the key of the source, to decrypt it (asked if it is not given)
+	franzpwflusso flussoparti;
+	franzpwflusso flussoindice;
+	if (cambiaaes && saes)
+	{
+		if (g_password == NULL)
+		{
+			if (isInputRedirected())
 			{
-				libzpaq::SHA256 sha256;
-				for (unsigned int i= 0; i < spassword.size(); i++)
-					sha256.put(spassword[i]);
-				memcpy(new_password_string, sha256.result(), 32);
-				new_password= new_password_string;
+				myprintf("46720! <<%Z>> is AES-encrypted: -key is needed (it can be typed only on a terminal)\n", lista[0].sorgente.c_str());
+				return 2;
+			}
+			const string spassword= mygetpasswordblind("Enter AES password: ", "-key");
+			if (spassword == "")
+			{
+				myprintf("46720! <<%Z>> is AES-encrypted: -key is needed\n", lista[0].sorgente.c_str());
+				return 2;
+			}
+			libzpaq::SHA256 sha256;
+			for (unsigned int i= 0; i < spassword.size(); i++)
+				sha256.put(spassword[i]);
+			memcpy(g_password_string, sha256.result(), 32);
+			g_password= g_password_string;
+		}
+		flussoparti.vecchio= franzpw_aes(g_password, salevecchio);
+		/// a wrong -key gives garbage: it was written all the same. Checked now, before anything is written
+		if (!franzpw_chiavegiusta(lista[0].sorgente, franzenvecchia, flussoparti.vecchio))
+		{
+			color_red();
+			myprintf("54642! Wrong key of the source (-key), or <<%Z>> is not a zpaq archive: nothing written\n", lista[0].sorgente.c_str());
+			color_restore();
+			return 2;
+		}
+		if (indice != "")
+		{
+			flussoindice.vecchio= franzpw_aes(g_password, saleindice);
+			if (!franzpw_chiavegiusta(indice, franzenvecchia, flussoindice.vecchio))
+			{
+				color_red();
+				myprintf("46721! The index <<%Z>> does not open with -key (the parts do): nothing written\n", indice.c_str());
+				color_restore();
+				return 2;
 			}
 		}
 	}
-	InputArchive in(archive.c_str());
-	int64_t		 lavoro= in.totalsize();
+	if (cambiaaes && oaes)
+	{
+		salezpaq(flussoparti.sale); /// 65.13e: zeros with -debug4
+		flussoparti.nuovo= franzpw_aes(new_password, flussoparti.sale);
+		if (indice != "")
+		{
+			/// the index of a backup: the salt of its parts, the first byte changed (add reads it so, Jidac::gestisciindex)
+			memcpy(flussoindice.sale, flussoparti.sale, 32);
+			flussoindice.sale[0]^= '7' ^ 'z';
+			flussoindice.nuovo= franzpw_aes(new_password, flussoindice.sale);
+		}
+	}
+
+	/// the names of the output
+	string modellofuori= ""; /// the parts
+	string indicefuori = ""; /// the index of a backup (the name: its file can be the .franzen)
+	string registrofuori= "";
+	string registrovecchio= ""; /// 66.5c: the one of an output there (-force), the source with a registry or not
+	string singolofuori= "";
+	string pidfuori	   = "";
+	if (tipo == FS_BACKUP)
+	{
+		string base= franzpw_cartella(destinazione, bs.base);
+		if (franzfinisce(base, ".franzen"))
+			base= base.substr(0, base.size() - 8);
+		if (franzfinisce(base, "_????????.zpaq"))
+			base= base.substr(0, base.size() - 14);
+		else
+			base= extractfilepath(base) + prendinomefileebasta(base);
+		if ((base.find('?') != string::npos) || (extractfilename(base) == ""))
+		{
+			myprintf("46736! The output of a backup is its name (password z:/x -to z:/y => y_????????.zpaq): <<%Z>> is not one\n", destinazione.c_str());
+			return 2;
+		}
+		modellofuori= base + "_????????.zpaq";
+		indicefuori = base + "_00000000_backup.index";
+		registrovecchio= base + "_00000000_backup.txt";
+		pidfuori	   = base + "_00000000.pid";
+		if (registro != "")
+			registrofuori= registrovecchio;
+	}
+	else if (tipo == FS_MULTI)
+	{
+		modellofuori	 = franzpw_nomemulti(modello, franzpw_cartella(destinazione, modello));
+		int		nove	 = 0;
+		int64_t massimo	 = 1;
+		for (size_t i= 0; i < extractfilename(modellofuori).size(); i++)
+			if (extractfilename(modellofuori)[i] == '?')
+				nove++;
+		for (int i= 0; (i < nove) && (massimo < 1000000000); i++)
+			massimo*= 10;
+		if ((nove == 0) || (extractfilepath(modellofuori).find('?') != string::npos) || ((int64_t)lista.size() >= massimo))
+		{
+			myprintf("46723! <<%Z>> cannot be the output: %d part(s), a name with enough ? is needed\n", modellofuori.c_str(), (int)lista.size());
+			return 2;
+		}
+		registrovecchio= extractfilepath(modellofuori) + prendinomefileebasta(subpart(modellofuori, 0)) + "_backup.txt";
+		if (registro != "")
+			registrofuori= registrovecchio;
+	}
+	else
+	{
+		singolofuori= franzpw_cartella(destinazione, sorgente);
+		if (singolofuori.find('?') != string::npos)
+		{
+			myprintf("46724! The source is a single archive: the output too (no ? in -to)\n");
+			return 2;
+		}
+		if (franzfinisce(singolofuori, ".franzen"))
+		{
+			if (franzennuova == "")
+			{
+				myprintf("03788! <<%Z>> is the name of a Franzen file, the output has no Franzen\n", singolofuori.c_str());
+				return 2;
+			}
+			singolofuori= singolofuori.substr(0, singolofuori.size() - 8);
+		}
+		const size_t barra= singolofuori.find_last_of('/');
+		if (singolofuori.find('.', (barra == string::npos) ? 0 : barra + 1) == string::npos)
+			singolofuori+= ".zpaq";
+	}
+	const string coda= (franzennuova != "") ? ".franzen" : "";
+	for (size_t i= 0; i < lista.size(); i++)
+	{
+		const string nome  = (tipo == FS_SINGOLO) ? singolofuori : subpart(modellofuori, lista[i].numero);
+		lista[i].uscita	   = nome + coda;
+		lista[i].temporaneo= lista[i].uscita + ".tmp";
+		lista[i].nomeriga  = lista[i].uscita;
+	}
+	if (indice != "")
+	{
+		franzpwfile f;
+		f.sorgente	= indice;
+		f.franzen	= sfranzen;
+		f.numero	= 0;
+		f.uscita	= indicefuori + coda;
+		f.temporaneo= f.uscita + ".tmp";
+		lista.push_back(f);
+	}
+	else if (tipo == FS_BACKUP)
+	{
+		color_yellow();
+		myprintf("46725$ The backup has no index (%Z): the output neither (testbackup says it)\n", bs.indice.c_str());
+		color_restore();
+	}
+	const string registrotemporaneo= (registrofuori != "") ? registrofuori + ".tmp" : string("");
+
+	/// nothing of the output may be the source, or be there (-force: replaced at the end, if all is good)
+	vector<string> uscite; /// what will be there at the end
+	vector<string> vecchi; /// what of the output is there now
+	for (size_t i= 0; i < lista.size(); i++)
+		uscite.push_back(lista[i].uscita);
+	if (registrofuori != "")
+		uscite.push_back(registrofuori);
+	if (tipo == FS_SINGOLO)
+	{
+		vecchi.push_back(singolofuori);
+		vecchi.push_back(singolofuori + ".franzen");
+	}
+	else
+	{
+		vector<string> trovati;
+		franzpw_partiesistenti(modellofuori, trovati);
+		vecchi= trovati;
+		if (tipo == FS_BACKUP)
+		{
+			vecchi.push_back(indicefuori);
+			vecchi.push_back(indicefuori + ".franzen");
+		}
+	}
+	if (registrovecchio != "")
+		vecchi.push_back(registrovecchio);
+	/// 66.5c: a backup running on the output stops it (its pid), then mine is there until the end
+	franzpwpid pid;
+	if ((pidfuori != "") && (!pid.prendi(pidfuori, "password")))
+		return 2;
+	{
+		std::set<std::pair<uint64_t, uint64_t> > chisono;
+		for (size_t i= 0; i < lista.size(); i++)
+		{
+			uint64_t v= 0, f= 0, n= 0;
+			if (franz_qualefile(lista[i].sorgente, v, f, n))
+				chisono.insert(std::make_pair(v, f));
+		}
+		if (registro != "")
+		{
+			uint64_t v= 0, f= 0, n= 0;
+			if (franz_qualefile(registro, v, f, n))
+				chisono.insert(std::make_pair(v, f));
+		}
+		vector<string> tutti= vecchi;
+		for (size_t i= 0; i < lista.size(); i++)
+			tutti.push_back(lista[i].temporaneo);
+		if (registrotemporaneo != "")
+			tutti.push_back(registrotemporaneo);
+		for (size_t i= 0; i < tutti.size(); i++)
+		{
+			if (!fileexists(tutti[i]))
+				continue;
+			uint64_t v= 0, f= 0, n= 0;
+			if (franz_qualefile(tutti[i], v, f, n) && (chisono.find(std::make_pair(v, f)) != chisono.end()))
+			{
+				myprintf("03584! The output <<%Z>> is (a part of) the source itself: refused (nothing done)\n", tutti[i].c_str());
+				return 2;
+			}
+		}
+		for (size_t i= 0; i < tutti.size(); i++)
+			if (fileexists(tutti[i]) && (!flagforce))
+			{
+				myprintf("32507! <<%Z>> exists (-force: replaced at the end, if all is good)\n", tutti[i].c_str());
+				return 2;
+			}
+		for (size_t i= 0; i < lista.size(); i++) /// a .tmp of a password stopped before (-force)
+			if (fileexists(lista[i].temporaneo) && (!delete_file(lista[i].temporaneo.c_str())))
+			{
+				myprintf("46726! Cannot delete <<%Z>>\n", lista[i].temporaneo.c_str());
+				return 2;
+			}
+		if ((registrotemporaneo != "") && fileexists(registrotemporaneo) && (!delete_file(registrotemporaneo.c_str())))
+		{
+			myprintf("46726! Cannot delete <<%Z>>\n", registrotemporaneo.c_str());
+			return 2;
+		}
+	}
+	int64_t totale= 0;
+	for (size_t i= 0; i < lista.size(); i++)
+		if (!lista[i].saltato)
+			totale+= prendidimensionefile(lista[i].sorgente.c_str());
 	if (!flagspace)
 	{
-		int64_t spazio= getfreespace(repack);
-		if (spazio < lavoro + 1024)
+		if (!saggiascrivibilitacartella(lista[0].uscita))
 		{
-			myprintf("00834! The free space seems tiny %s on %Z\n", migliaia(spazio), repack.c_str());
+			myprintf("00827! Cannot write on output %Z\n", lista[0].uscita.c_str());
+			myprintf("00828! Aborting. Use -space to bypass and enforcing\n");
+			return 2;
+		}
+		const int64_t spazio= getfreespace(lista[0].uscita);
+		if (spazio < totale + totale / 64 + 65536)
+		{
+			myprintf("00834! The free space seems tiny %s on %Z (%s needed)\n", migliaia(spazio), lista[0].uscita.c_str(), migliaia2(totale));
 			myprintf("00835! Aborting. Use -space to bypass and enforcing\n");
 			return 2;
 		}
 	}
-	/// 65.13l: with -franzen the output is its .franzen too (exists() sees the name only)
-	const string repackfranzen= (g_franzen != "") ? franzenname(repack) : "";
-	franzdaparte vecchi; /// 65.25z1: the old output comes back if the new one is not good. It was deleted here
-	if (flagforce)
-		if ((!vecchi.metti(repack)) || (!vecchi.metti(repackfranzen)))
+
+	/// the registry of the source: its lines, the algorithm of the output ones
+	string			  testa		= "";
+	string			  algoritmo = "";
+	vector<franzriga> righe;
+	if (registro != "")
+		if (!franzriga_leggi(registro, extractfilename(modello), testa, algoritmo, righe))
 		{
-			myprintf("46268! The old output <<%Z>> cannot be replaced (in use?): nothing done\n", repack.c_str());
+			myprintf("46727! <<%Z>> is not a registry of zpaqfranz (its first line): refused (nothing done)\n", registro.c_str());
 			return 2;
 		}
-	if (exists(repack) || ((repackfranzen != "") && exists(repackfranzen)))
-		error("32507: output file exists and no -force");
-	/// 65.13l: as add: -franzen (without -debug) writes the .franzen only. It wrote a .zpaq beside it: AES only
-	/// with -key2, all in clear with -key2 . (an archive kept under franzen, copied out in clear)
-#ifndef NOFRANZEN
-	g_franzen_zpaq_nowrite= (g_franzen != "") && (isfranzen(repack) || (!flagdebug));
-#endif
-	char salt[32]= {0};
-	if (new_password)
-		salezpaq(salt); /// 65.13e: zeros with -debug4
-	myprintf("00836: Running for %s bytes\n", migliaia(in.totalsize()));
+
+	const char *tipi[3]= {"single archive", "multipart", "backup"};
+	myprintf("\n");
+	myprintf("46728: password, a %s of %d part(s), %s bytes\n", tipi[tipo], (int)nparti, migliaia(totale));
+	myprintf("46729: Source       <<%Z>>\n", (tipo == FS_SINGOLO) ? lista[0].sorgente.c_str() : modello.c_str());
+	myprintf("46730: Output       <<%Z>>\n", (tipo == FS_SINGOLO) ? lista[0].uscita.c_str() : (modellofuori + coda).c_str());
+	if (indice != "")
+		myprintf("46731: Index        <<%Z>> => <<%Z>>\n", indice.c_str(), lista[lista.size() - 1].uscita.c_str());
+	if (registro != "")
+		myprintf("46732: Registry     <<%Z>> => <<%Z>> (%s)\n", registro.c_str(), registrofuori.c_str(), algoritmo.c_str());
+	myprintf("46733: AES          %s => %s%s\n", saes ? "yes" : "no", oaes ? "yes" : "no", (saes && oaes) ? (cambiaaes ? " (another key)" : " (as it is)") : "");
+	myprintf("46734: Franzen      %s => %s%s\n", sfranzen ? "yes" : "no", (franzennuova != "") ? "yes" : "no", (sfranzen && (franzennuova != "")) ? (cambiafranzen ? " (another password)" : " (the same password)") : "");
+	if ((!cambiaaes) && (!cambiafranzen))
+		myprintf("46735: Nothing changes: the output is a copy of the source\n");
 	if (g_password != NULL)
 		myprintf("00837: Source password:       present\n");
 	else
 		myprintf("00838: Source password:       none\n");
-	if (new_password != NULL)
+	if (oaes)
 		myprintf("00839: Destination password:  present\n");
 	else
 		myprintf("00840: Destination password:  none\n");
-	/// 65.25z1: the new key from here: with -franzen the mark of the output (AES inside or not) is of the output. It was
-	/// of the source: adding an AES, or taking it away, the mark was wrong
-	char *chiaveprima  = g_password;
-	g_password		   = new_password;
-	int esitopassword  = 0;
+
+	/// the temporary files: deleted by a control-C, and when something goes wrong
+	pthread_mutex_lock(&g_sostitutimutex);
+	for (size_t i= 0; i < lista.size(); i++)
+		if (!lista[i].saltato)
+			g_sostituti.insert(lista[i].temporaneo);
+	if (registrotemporaneo != "")
+		g_sostituti.insert(registrotemporaneo);
+	pthread_mutex_unlock(&g_sostitutimutex);
+	struct pulizia
+	{
+		vector<franzpwfile> *l;
+		string				 r;
+		bool				 attiva;
+		~pulizia()
+		{
+			pthread_mutex_lock(&g_sostitutimutex);
+			for (size_t i= 0; i < l->size(); i++)
+			{
+				if (attiva && fileexists((*l)[i].temporaneo))
+					(void)delete_file((*l)[i].temporaneo.c_str());
+				g_sostituti.erase((*l)[i].temporaneo);
+			}
+			if (r != "")
+			{
+				if (attiva && fileexists(r))
+					(void)delete_file(r.c_str());
+				g_sostituti.erase(r);
+			}
+			pthread_mutex_unlock(&g_sostitutimutex);
+		}
+	} pulisci;
+	pulisci.l	  = &lista;
+	pulisci.r	  = registrotemporaneo;
+	pulisci.attiva= true;
+
+	/// the copy: the parts one after the other (one stream), then the index (a stream of its own)
+	std::vector<char> buf(1 << 20);
+	int64_t			  fatti		  = 0;
+	const int64_t	  inizio	  = mtime();
+	unsigned char	  salefranzen[64]; /// (SIZEOF_SALT of franzcri)
+	bool			  conosciuto  = false; /// the franzen salt of the output files (the first one makes it)
+#ifndef NOFRANZEN
+	if (sfranzen && (!cambiafranzen) && (franzennuova != "")) /// the same password: the same salt, the same key (made once)
+		conosciuto= franzcri::leggi_sale(lista[0].sorgente.c_str(), salefranzen);
+#endif
+	bool bene= true;
+	for (size_t i= 0; bene && (i < lista.size()); i++)
+	{
+		if (lista[i].saltato)
+			continue;
+		franzpwflusso &fl= (lista[i].numero == 0) ? flussoindice : flussoparti;
+		if (lista[i].numero == 0) /// the index: its own stream, from its start
+			fl.daccapo();
+		bene= franzpw_copia(lista[i], fl, franzenvecchia, franzennuova, oaes, conosciuto ? salefranzen : NULL, (registro != "") && (lista[i].numero > 0) ? algoritmo : string(""), buf, fatti, totale, inizio);
+#ifndef NOFRANZEN
+		if (bene && (franzennuova != "") && (!conosciuto))
+			conosciuto= franzcri::leggi_sale(lista[i].temporaneo.c_str(), salefranzen);
+#endif
+	}
+	eol();
+	/// -verify: every file of the output read back and decrypted, against what went into it
+	if (bene && flagverify)
+	{
+		flussoparti.daccapo();
+		for (size_t i= 0; bene && (i < lista.size()); i++)
+		{
+			if (lista[i].saltato)
+				continue;
+			franzpwflusso &fl= (lista[i].numero == 0) ? flussoindice : flussoparti;
+			if (lista[i].numero == 0)
+				fl.daccapo();
+			if (!franzpw_rileggi(lista[i], fl, franzennuova, buf))
+			{
+				myprintf("46737! -verify: <<%Z>> read back is NOT what was written\n", lista[i].temporaneo.c_str());
+				bene= false;
+			}
+		}
+		if (bene)
+			myprintf("46738: -verify: the output read back is the source (XXH3 of the data, decrypted)\n");
+	}
+	/// the registry of the output: the lines of the source, with the new parts
+	int malfatte= 0; /// parts that are not as the registry of the source says
+	if (bene && (registrofuori != ""))
+	{
+		std::map<int, size_t> dove;
+		for (size_t i= 0; i < lista.size(); i++)
+			if ((lista[i].numero > 0) && (!lista[i].saltato))
+				dove[lista[i].numero]= i;
+		string testafuori= testa;
+		{
+			/// "$zpaqfranz backupfile|2|MD5|date|archive": the archive is the output
+			size_t p= 0;
+			int	   n= 0;
+			while ((n < 4) && ((p= testafuori.find('|', p)) != string::npos))
+			{
+				p++;
+				n++;
+			}
+			if (n == 4)
+				testafuori= testafuori.substr(0, p) + modellofuori;
+		}
+		string tutto= testafuori + "\n";
+		int	   senzariga= 0;
+		std::set<int> conriga;
+		for (size_t r= 0; r < righe.size(); r++)
+		{
+			const franzriga &riga= righe[r];
+			if (!riga.parte)
+			{
+				tutto+= riga.testo + "\r\n";
+				continue;
+			}
+			conriga.insert(riga.numero);
+			std::map<int, size_t>::iterator d= dove.find(riga.numero);
+			const string nomefuori			 = subpart(modellofuori, riga.numero) + coda;
+			if (d == dove.end()) /// a part that is not there (or left out): its line as it was, with the new name
+			{
+				if ((size_t)riga.numero <= nparti && lista[riga.numero - 1].saltato)
+				{
+					color_yellow();
+					myprintf("46739$ The line of <<%Z>> (left out) is not in the new registry\n", lista[riga.numero - 1].sorgente.c_str());
+					color_restore();
+					continue;
+				}
+				tutto+= franzriga_scrivi(riga.hash, riga.dim, riga.quick, riga.data, nomefuori);
+				continue;
+			}
+			franzpwfile &f= lista[d->second];
+			/// the source against its line: the size, the QUICK, the hash. Seen while it was read (66.5c: ZETA too, it
+			/// was made and not used); a franzen file is not (its blocks are authenticated: a damaged one is not
+			/// decrypted): read again with -verify, without it the QUICK only (48 KB)
+			bool   buona= (prendidimensionefile(f.sorgente.c_str()) == riga.dim);
+			string q	= f.quicksorgente;
+			string h	= f.hashsorgente;
+			if (buona && f.franzen)
+			{
+				if (flagverify)
+					h= franzrigahash_file(algoritmo, f.sorgente, q);
+				else if (q == "")
+				{
+					franz_do_hash solo("QUICK");
+					q= solo.filehash(0, f.sorgente, false, mtime(), riga.dim);
+				}
+			}
+			if (buona && (q != ""))
+				buona= (stringtolower(q) == stringtolower(riga.quick));
+			if (buona && (h != ""))
+				buona= (stringtolower(h) == stringtolower(riga.hash));
+			string hash = f.hashuscita;
+			string quick= f.quickuscita;
+			if ((franzennuova != "") || (hash == "")) /// a franzen file: its bytes were not seen here
+				hash= franzrigahash_file(algoritmo, f.temporaneo, quick);
+			if ((hash == "") || (quick == ""))
+			{
+				myprintf("46301! Cannot read <<%Z>>: no line for it in <<%Z>>\n", f.temporaneo.c_str(), registrofuori.c_str());
+				bene= false;
+				break;
+			}
+			if (!buona)
+			{
+				color_red();
+				myprintf("46740! <<%Z>> is NOT as the registry of the source says (damaged after it was written?): its line keeps the hash it had, testbackup says it on the output too\n", f.sorgente.c_str());
+				color_restore();
+				hash = riga.hash;
+				quick= riga.quick;
+				malfatte++;
+			}
+			tutto+= franzriga_scrivi(hash, f.dimuscita, quick, riga.data, nomefuori);
+		}
+		for (size_t i= 0; i < nparti; i++)
+			if ((!lista[i].saltato) && (conriga.find(lista[i].numero) == conriga.end()))
+				senzariga++;
+		if (senzariga > 0)
+		{
+			color_yellow();
+			myprintf("46741$ %d part(s) without their line in the registry of the source: without it in the output too (testbackup says them)\n", senzariga);
+			color_restore();
+		}
+		if (bene)
+		{
+			FILE *f= cri_fopen(registrotemporaneo.c_str(), "wb");
+			bool  scritto= (f != NULL) && (fwrite(tutto.data(), 1, tutto.size(), f) == tutto.size());
+			if ((f != NULL) && (fclose(f) != 0))
+				scritto= false;
+			if (!scritto)
+			{
+				myprintf("46300! Error writing <<%Z>> (media full?)\n", registrotemporaneo.c_str());
+				bene= false;
+			}
+		}
+	}
+	if (!bene)
+	{
+		myprintf("54643! The password change failed: nothing of the output is left\n");
+		return 2;
+	}
+
+	/// the old output aside (-force), the new one with its names: the parts from the last one (the first one last: up to
+	/// there the parts on the disk are not an archive)
+	franzdaparte vecchio;
+	for (size_t i= 0; i < vecchi.size(); i++)
+		if (fileexists(vecchi[i]) && (!vecchio.metti(vecchi[i], true)))
+		{
+			myprintf("46268! The old output <<%Z>> cannot be replaced (in use?): nothing done\n", vecchi[i].c_str());
+			return 2;
+		}
+	vector<string> rinominati;
+	bool		   rinominato= true;
+	if (registrotemporaneo != "")
+	{
+		rinominato= (myrename(registrotemporaneo, registrofuori) == 0);
+		if (rinominato)
+			rinominati.push_back(registrofuori);
+	}
+	for (size_t i= lista.size(); rinominato && (i-- > 0);)
+	{
+		if (lista[i].saltato)
+			continue;
+		rinominato= (myrename(lista[i].temporaneo, lista[i].uscita) == 0);
+		if (rinominato)
+			rinominati.push_back(lista[i].uscita);
+	}
+	if (!rinominato)
+	{
+		for (size_t i= 0; i < rinominati.size(); i++)
+			(void)delete_file(rinominati[i].c_str());
+		vecchio.ripristina();
+		myprintf("54643! The password change failed (a rename): nothing of the output is left\n");
+		return 2;
+	}
+
+	/// now the output is read as t does (without the data), with its passwords. The AES as it was and no -key: its
+	/// Franzen only (every file opens with -franzen2, and has its size, as the source)
+	myprintf("00845: Now quick check of the output file\n");
+	char	  *chiaveprima = g_password;
+	const string franzenprima= g_franzen;
+	const string letto		 = (tipo == FS_SINGOLO) ? lista[0].uscita : modellofuori;
+	int		   esito		 = 0;
+	string	   errore		 = "";
+	const size_t cortiprima = g_particorte.size();
+	const bool tantiprima	= g_tantiarchivi;
+	const bool leggibile	= (!oaes) || cambiaaes || (g_password != NULL);
+	int indiciversioni= -1; /// 66.5c: the index against the parts (-1: not read)
+	int indiciframmenti= 0;
+	int partiversioni  = 0;
+	int partiframmenti = 0;
+	int partierrori	   = 0;
+	if (!leggibile)
+	{
+		for (size_t i= 0; (errore == "") && (i < lista.size()); i++)
+		{
+			if (lista[i].saltato)
+				continue;
+			if (franzennuova == "")
+			{
+				/// 66.5c: the Franzen taken away, the AES as it was: the file is the AES stream that was inside the
+				/// franzen one (it was opened as a franzen file, and failed). Its size, and the salt at the start of a
+				/// stream (the first part, the index)
+				bool buono= (prendidimensionefile(lista[i].uscita.c_str()) == lista[i].dati);
+				if (buono && (lista[i].numero <= 1))
+				{
+					char		 letto32[32];
+					FILE		*f	 = cri_fopen(lista[i].uscita.c_str(), "rb");
+					const bool	 tutto= (f != NULL) && (fread(letto32, 1, 32, f) == 32);
+					if (f != NULL)
+						fclose(f);
+					buono= tutto && (memcmp(letto32, (lista[i].numero == 0) ? saleindice : salevecchio, 32) == 0);
+				}
+				if (!buono)
+					errore= "<<" + lista[i].uscita + ">> is not the AES stream of the source (its size, its salt)";
+				continue;
+			}
+#ifndef NOFRANZEN
+			franzcri prova(franzennuova.c_str(), franzennuova.length());
+			if ((!prova.open(lista[i].uscita.c_str(), false, true)) || ((int64_t)prova.get_file_data_size() != lista[i].dati) || (prova.get_is_aes_too() != oaes))
+				errore= "<<" + lista[i].uscita + ">> does not open as it should with -franzen2";
+			prova.close();
+#endif
+		}
+		if (errore == "")
+		{
+			if (franzennuova == "")
+				myprintf("46773: The AES is as it was, and -key was not given: every file has its size and its salt (-key, or -verify, for more)\n");
+			else
+				myprintf("46745: The AES is as it was, and -key was not given: every file opens with its Franzen, with its size (-key, or -verify, for more)\n");
+		}
+	}
+	else
 	try
 	{
-		OutputArchive out(archive, repack.c_str(), new_password, salt, 0);
-		copywitheta(lavoro, in, out);
-		myprintf("\n");
-		if (in.tell() != in.totalsize()) /// 65.25z1: a source not read to its end
-			error("46269: the source was not read to its end");
-
-		myprintf("00841: Source      %19s <<%Z>>\n", migliaia(in.tell()), archive.c_str());
-		myprintf("00842: Destination %19s <<%Z>>\n", migliaia(out.tell()), repack.c_str());
-
-		out.close();
-		if ((g_fwritten != g_fexpected) || (g_archiviononscritto > 0)) /// 65.25z15
-			error("54644: output not completely written (media full?)");
-		myprintf("\n");
-		myprintf("00845: Now quick check of the output file\n");
+		g_tantiarchivi= true; /// a password that does not open: thrown, not exit
+		g_password= oaes ? (cambiaaes ? new_password : g_password) : NULL;
+		g_franzen = franzennuova;
+		jidacreset();
 		int erroriuscita= 0;
-		read_archive(NULL, repack.c_str(), &erroriuscita); /// AND NOW THE MAGIC ONE!
-		if (erroriuscita > 0) /// 65.25z1: they were not looked at. A damaged source copied as it is, or a bad copy?
+		read_archive(NULL, (tipo == FS_SINGOLO) ? singolofuori.c_str() : modellofuori.c_str(), &erroriuscita);
+		const size_t versioni= ver.size();
+		partiversioni		 = (int)ver.size() - 1;
+		partiframmenti		 = (int)ht.size() - 1;
+		partierrori			 = erroriuscita;
+		if ((tipo == FS_BACKUP) && (indice != ""))
 		{
-			int errorisorgente= 0;
+			int erroriindice= 0;
 			jidacreset();
-			g_password= chiaveprima;
-			read_archive(NULL, archive.c_str(), &errorisorgente);
-			g_password= new_password;
-			if (errorisorgente != erroriuscita)
-				error("46270: the output is not as the source");
-			myprintf("46271$ The source is damaged (%d error(s)), the output is the same: t checks it\n", errorisorgente);
-			esitopassword= 1;
+			read_archive(NULL, indicefuori.c_str(), &erroriindice);
+			if (erroriindice > 0)
+				errore= "the index of the output has errors";
+			indiciversioni = (int)ver.size() - 1;
+			indiciframmenti= (int)ht.size() - 1;
+		}
+		if ((errore == "") && (erroriuscita > 0)) /// a damaged source copied as it is, or a bad copy?
+		{
+			std::map<std::string, std::string> corti= g_particorte;
+			int								   errorisorgente= 0;
+			g_password									 = chiaveprima;
+			g_franzen									 = franzenprima;
+			jidacreset();
+			read_archive(NULL, (tipo == FS_SINGOLO) ? lista[0].sorgente.c_str() : modello.c_str(), &errorisorgente);
+			g_particorte= corti; /// (the cut parts said at the end are the ones of the output)
+			if ((errorisorgente != erroriuscita) || (ver.size() != versioni))
+				errore= "the output is not as the source";
+			else
+			{
+				myprintf("46271$ The source is damaged (%d error(s)), the output is the same: t checks it\n", errorisorgente);
+				esito= 1;
+			}
 		}
 	}
 	catch (std::exception &e)
 	{
-		/// the output is not a good archive: not left there (out is already closed by the unwinding)
-		/// 65.25z1: and its .franzen
-		if ((repackfranzen != "") && exists(repackfranzen))
-			(void)delete_file(repackfranzen.c_str());
-		if (delete_file(repack.c_str()))
-			myprintf("54643! The password change failed: the output <<%Z>> was deleted\n", repack.c_str());
-		throw;
+		errore= e.what();
 	}
-	vecchi.conferma(); /// 65.25z1
-	return esitopassword;
-}
-
-/*
-	65.13n: password -franzen OLD -franzen2 NEW. The archive inside is not read: its franzen file is, block
-	by block, decrypted with -franzen and written again, encrypted with -franzen2 (a new salt, new nonces).
-	The AES inside of an AES+Franzen (FRENZEN) is not touched (the output is FRENZEN too: -key as before).
-	Nothing in clear on the disk. One password at a time: -key2 and -franzen2 together are refused.
-	With -verify all the output is read back with the new password and compared (XXH3).
-*/
-int Jidac::setpassword_franzen()
-{
-#ifndef NOFRANZEN
-	if (g_franzen == "")
+	g_tantiarchivi= tantiprima;
+	g_password	  = chiaveprima;
+	g_franzen	  = franzenprima;
+	if (errore != "")
 	{
-		myprintf("03599! -franzen2 needs -franzen (the password of now)\n");
+		myprintf("46270! %s: the output is deleted\n", errore.c_str());
+		for (size_t i= 0; i < rinominati.size(); i++)
+			(void)delete_file(rinominati[i].c_str());
+		vecchio.ripristina();
 		return 2;
 	}
-	if ((new_password != NULL) || (plainpassword2 != ""))
+	vecchio.conferma();
+	if (g_particorte.size() > cortiprima)
 	{
-		myprintf("03600! -key2 and -franzen2 together: one password at a time (first one, then the other)\n");
-		return 2;
+		color_yellow();
+		myprintf("46742$ The source has %d part(s) cut, or not finished: copied as they are, the output has the same ones (t, x read it as the source)\n", (int)(g_particorte.size() - cortiprima));
+		color_restore();
+		if (esito < 1)
+			esito= 1;
 	}
-	/// archive and repack have their .zpaq: the files are their .franzen (or the .franzen given)
-	const string sorgente= isfranzen(files[0]) ? files[0] : franzenname(archive);
-	const string uscita	 = isfranzen(files[1]) ? files[1] : franzenname(repack);
-	if (!is_file_franzen(sorgente))
-	{
-		myprintf("03601! <<%Z>> is not a franzen file (-franzen2 changes the password of Franzen)\n", sorgente.c_str());
-		return 2;
-	}
-	if (stessofile(sorgente, uscita))
-	{
-		myprintf("03602! The output <<%Z>> is the source itself: refused (nothing done)\n", uscita.c_str());
-		return 2;
-	}
-	if (exists(uscita) && (!flagforce))
-	{
-		myprintf("03603! The output <<%Z>> exists (-force to overwrite)\n", uscita.c_str());
-		return 2;
-	}
-	/// 65.25z1: here, so it goes away after the two franzcri (their files closed). The old output was deleted before the
-	/// source was opened: a wrong password was enough to lose it
-	franzdaparte  vecchio;
-	const int64_t grande= prendidimensionefile(sorgente.c_str());
-	if (!flagspace)
-		if (getfreespace(uscita) < grande + 1024)
-		{
-			myprintf("03604! The free space seems tiny %s on %Z (-space to bypass)\n", migliaia(getfreespace(uscita)), uscita.c_str());
-			return 2;
-		}
-	franzcri lettore(g_franzen.c_str(), g_franzen.length());
-	if (!lettore.open(sorgente.c_str(), false))
+	if (malfatte > 0)
 	{
 		color_red();
-		myprintf("03605! Cannot open <<%Z>> with -franzen (wrong password? damaged?): nothing written\n", sorgente.c_str());
+		myprintf("46743! %d part(s) of the source were NOT as its registry says: the output has them the same way (testbackup says them)\n", malfatte);
+		color_restore();
+		esito= 2;
+	}
+	/// 66.5c: the index copied as it is, and the parts whole (none cut, none left out: the index has them, said above):
+	/// they say the same versions, the same fragments (else the index of the source was not the one of its parts:
+	/// testbackup -paranoid says it on the output too)
+	bool saltati= false;
+	for (size_t i= 0; i < lista.size(); i++)
+		saltati= saltati || lista[i].saltato;
+	if ((indiciversioni >= 0) && (partierrori == 0) && (!saltati) && (g_particorte.size() == cortiprima) && ((indiciversioni != partiversioni) || (indiciframmenti != partiframmenti)))
+	{
+		color_red();
+		myprintf("46774! The index has %d version(s) (%d fragments), the parts %d (%d): so in the source, copied as it is. makebackup %Z -force makes it again\n",
+				 indiciversioni, indiciframmenti, partiversioni, partiframmenti, modellofuori.substr(0, modellofuori.size() - 14).c_str());
+		color_restore();
+		esito= 2;
+	}
+	for (size_t i= 0; i < lista.size(); i++)
+		if (lista[i].saltato)
+			esito= (esito < 1) ? 1 : esito;
+	myprintf("46744: Done: %s bytes in %d file(s) => <<%Z>>\n", migliaia(totale), (int)rinominati.size(), letto.c_str());
+	return esito;
+}
+
+/// 66.5b: a file as it is on the disk (a franzen file too: its bytes, not what is inside), copied (i_uscita != "") or
+/// only read, with the hash of its line in the registry made while it is read; -verify: the XXH3 of what is written.
+/// 66.5c: i_vecchio (not ""): the hash of the old registry too, when it is another one (in the same reading)
+static bool franzmb_passa(const string &i_sorgente, const string &i_uscita, const string &i_algoritmo, const string &i_vecchio, franzpwfile &io_f,
+						  std::vector<char> &io_buf, int64_t &io_fatti, int64_t i_totali, int64_t i_inizio)
+{
+	franzpwlettore l;
+	if (!l.apri(i_sorgente, ""))
+	{
+		eol();
+		myprintf("46701! Cannot open <<%Z>>\n", i_sorgente.c_str());
+		return false;
+	}
+	franzpwscrittore s;
+	if ((i_uscita != "") && (!s.apri(i_uscita, "", false, NULL)))
+	{
+		eol();
+		myprintf("46702! Cannot create <<%Z>>\n", i_uscita.c_str());
+		return false;
+	}
+	io_f.dati= l.dati();
+	franzrigahash h;
+	h.inizia(i_algoritmo, l.dati());
+	franzrigahash hv;
+	if ((i_vecchio != "") && (i_vecchio != i_algoritmo))
+		hv.inizia(i_vecchio, l.dati());
+	XXH3_state_t stato;
+	(void)XXH3_128bits_reset(&stato);
+	for (int64_t resto= l.dati(); resto > 0;)
+	{
+		const int n= (int)((resto < (int64_t)io_buf.size()) ? resto : (int64_t)io_buf.size());
+		if (!l.leggi(&io_buf[0], n))
+		{
+			eol();
+			myprintf("46704! Cannot read <<%Z>> at %s\n", i_sorgente.c_str(), migliaia(l.dati() - resto));
+			return false;
+		}
+		h.aggiungi(&io_buf[0], n);
+		hv.aggiungi(&io_buf[0], n);
+		if (i_uscita != "")
+		{
+			if (flagverify)
+				(void)XXH3_128bits_update(&stato, &io_buf[0], n);
+			if (!s.scrivi(&io_buf[0], n))
+			{
+				eol();
+				myprintf("46705! Cannot write <<%Z>> (media full?)\n", i_uscita.c_str());
+				return false;
+			}
+		}
+		resto-= n;
+		io_fatti+= n;
+		if (!flagnoeta)
+			myavanzamentoby1sec(io_fatti, i_totali, i_inizio);
+	}
+	if ((i_uscita != "") && (!s.chiudi()))
+	{
+		eol();
+		myprintf("46705! Cannot write <<%Z>> (media full?)\n", i_uscita.c_str());
+		return false;
+	}
+	io_f.hashuscita	  = h.hash();
+	io_f.quickuscita  = h.quick();
+	io_f.hashsorgente = hv.attivo() ? hv.hash() : io_f.hashuscita; /// (the same bytes: as the old registry has it)
+	io_f.contenuto	  = XXH3_128bits_digest(&stato);
+	io_f.dimuscita	= (i_uscita != "") ? prendidimensionefile(i_uscita.c_str()) : l.dati();
+	if ((io_f.dimuscita != l.dati()) || (io_f.hashuscita == "") || (io_f.quickuscita == ""))
+	{
+		eol();
+		myprintf("46706! <<%Z>> is %s bytes, %s expected\n", (i_uscita != "") ? i_uscita.c_str() : i_sorgente.c_str(), migliaia(io_f.dimuscita), migliaia2(l.dati()));
+		return false;
+	}
+	return true;
+}
+/// -verify: a copy read back, against what was written
+static bool franzmb_rileggi(const franzpwfile &i_f, std::vector<char> &io_buf)
+{
+	franzpwlettore l;
+	if ((!l.apri(i_f.temporaneo, "")) || (l.dati() != i_f.dati))
+		return false;
+	XXH3_state_t stato;
+	(void)XXH3_128bits_reset(&stato);
+	for (int64_t resto= l.dati(); resto > 0;)
+	{
+		const int n= (int)((resto < (int64_t)io_buf.size()) ? resto : (int64_t)io_buf.size());
+		if (!l.leggi(&io_buf[0], n))
+			return false;
+		(void)XXH3_128bits_update(&stato, &io_buf[0], n);
+		resto-= n;
+	}
+	const XXH128_hash_t h= XXH3_128bits_digest(&stato);
+	return (h.low64 == i_f.contenuto.low64) && (h.high64 == i_f.contenuto.high64);
+}
+/// the files written as .tmp: deleted by a control-C (g_sostituti), and at the end if they are still there
+struct franzmb_pulizia
+{
+	vector<string> nomi;
+	void		   aggiungi(const string &i_nome)
+	{
+		nomi.push_back(i_nome);
+		pthread_mutex_lock(&g_sostitutimutex);
+		g_sostituti.insert(i_nome);
+		pthread_mutex_unlock(&g_sostitutimutex);
+	}
+	~franzmb_pulizia()
+	{
+		pthread_mutex_lock(&g_sostitutimutex);
+		for (size_t i= 0; i < nomi.size(); i++)
+		{
+			if (fileexists(nomi[i]))
+				(void)delete_file(nomi[i].c_str());
+			g_sostituti.erase(nomi[i]);
+		}
+		pthread_mutex_unlock(&g_sostitutimutex);
+	}
+};
+
+/*
+	66.5b: makebackup (the author: "un comando che in realta' si puo' gia' fare, ma in modo complicato"). An archive
+	becomes a backup, as backup makes it: its parts x_00000001.zpaq..., its index x_00000000_backup.index, its
+	x_00000000_backup.txt (MD5, -backupxxh3, -backupzeta).
+	- a single archive (all its versions in the first part) or a multipart (-chunk too, a part each): -to z:/y gives
+	  y_00000001.zpaq... The parts are copied as they are (AES, Franzen, both: the same bytes, with another name);
+	- a backup: copied with another name (-to), its index and its _backup.txt made again;
+	- a backup and -force without -to: in place, the index and the _backup.txt made again (a backup whose lists do not
+	  say what its parts are). The parts are not touched.
+	The hash of each line is made while the part is copied (in place: read once): no second reading. The index is the
+	one x -index makes (scriviindice), from the parts of the source, with the salt add gives it (AES: the one of the
+	parts with its first byte changed; Franzen: the one of the first part, one key for all). The date of a line: the
+	one of the registry of the source, if it has that part, else now.
+	A part that is not as the old registry says (the bytes, or a line missing): the new one has it as it is (that is
+	what the new registry is for), and it is said. A source damaged (parts cut, 46347): refused, before anything is
+	written (its new registry would say good parts that are cut). Everything is written as .tmp and takes its name at the end; then
+	the output is read (as t does, without the data), and the index too.
+	66.5c (a review): refused too, before anything is written, a source without its data (an index alone: the backup
+	made of it passed testbackup, x failed), -until (the index up to it, the parts whole), an old registry or index that
+	says parts or versions not on the disk (in place they were the only proof of them). The old lines are checked with
+	their own hash when the new one is another. The pid of the output: a backup there stops it, mine stops a backup
+*/
+int Jidac::makebackup()
+{
+	if ((files.size() != 1) || (tofiles.size() > 1))
+	{
+		myprintf("46746! makebackup wants one archive and -to (makebackup z:/x.zpaq -to z:/y), or a backup and -force (in place)\n");
+		return 2;
+	}
+	if (flagbackupxxh3 && flagbackupzeta)
+	{
+		myprintf("46747! -backupxxh3 or -backupzeta, not both\n");
+		return 2;
+	}
+	string sorgente	   = files[0];
+	string destinazione= tofiles.empty() ? string("") : tofiles[0];
+#ifdef _WIN32
+	myreplaceall(sorgente, "\\", "/");
+	myreplaceall(destinazione, "\\", "/");
+#endif
+	if ((sorgente.find('*') != string::npos) || (destinazione.find('*') != string::npos))
+	{
+		myprintf("46748! A multipart is named with ? (x_????.zpaq), not with *\n");
+		return 2;
+	}
+	const bool inplace= (destinazione == "");
+	if (inplace && (!flagforce))
+	{
+		myprintf("46749! makebackup: the output is -to (makebackup z:/x.zpaq -to z:/y). Without it, -force: the index and the _backup.txt of a backup made again, in place\n");
+		return 2;
+	}
+	if (version != DEFAULT_VERSION) /// 66.5c: the parts are copied whole, the index was up to -until
+	{
+		myprintf("46775! makebackup copies all the versions: -until is not for it (to keep some of them: extract, then a new backup). Nothing done\n");
+		return 2;
+	}
+	/// 66.5c: in place, a backup of its parts only (x_00000001.zpaq..., no index, no _backup.txt): as x_????????.zpaq
+	if (inplace && (sorgente.find('?') == string::npos))
+	{
+		franzbackup solo;
+		if ((!trovabackup(sorgente, solo)) && solo.primaparte)
+			sorgente= solo.parti;
+	}
+	franzsorgente fs;
+	if (!franzsorgente_trova(sorgente, fs))
+		return 2;
+	/// in place, a backup without its index and its _backup.txt: its parts (x_????????.zpaq) are enough
+	if (inplace && (fs.tipo == FS_MULTI) && franzfinisce(fs.modello, "_????????.zpaq"))
+	{
+		fs.tipo		  = FS_BACKUP;
+		fs.bs.base	  = fs.modello.substr(0, fs.modello.size() - 14);
+		fs.bs.parti	  = fs.modello;
+		fs.bs.indice  = fs.bs.base + "_00000000_backup.index";
+		fs.bs.registro= fs.bs.base + "_00000000_backup.txt";
+		fs.registro	  = "";
+		fs.indice	  = "";
+	}
+	if (inplace && (fs.tipo != FS_BACKUP))
+	{
+		myprintf("46750! <<%Z>> is not a backup: in place (-force without -to) works on a backup only, else -to\n", sorgente.c_str());
+		return 2;
+	}
+	if ((fs.tipo == FS_BACKUP) && (!inplace)) /// (in place: its pid is the one of the output, below)
+	{
+		g_pidname		= fs.bs.base + "_00000000.pid";
+		const bool corre= (!flagspace) && isbackuprunning();
+		g_pidname		= ""; /// 66.5c: not this one, that is not mine (a control-C deleted it)
+		if (corre)
+		{
+			myprintf("46713! A backup seems to be running on <<%Z>> (-space to go on all the same)\n", fs.bs.parti.c_str());
+			return 2;
+		}
+	}
+	vector<franzpwfile> &lista= fs.lista;
+	for (size_t i= 0; i < lista.size(); i++)
+		if (lista[i].saltato)
+		{
+			myprintf("46751! <<%Z>> is not finished: the next backup puts it aside (or delete it), then makebackup\n", lista[i].sorgente.c_str());
+			return 2;
+		}
+
+	/// the passwords: to read the archive, and to write its index (as the parts are: they are copied as they are)
+	if (fs.franzen && (g_franzen == ""))
+	{
+		if (isInputRedirected())
+		{
+			myprintf("46716! <<%Z>> is a franzen file: -franzen is needed (it can be typed only on a terminal)\n", lista[0].sorgente.c_str());
+			return 2;
+		}
+		g_franzen= mygetpasswordblind("Enter Franzen password: ", "-franzen");
+		if (g_franzen == "")
+		{
+			myprintf("46716! <<%Z>> is a franzen file: -franzen is needed\n", lista[0].sorgente.c_str());
+			return 2;
+		}
+	}
+	bool	aes= false;
+	char	sale[32];
+	memset(sale, 0, sizeof(sale));
+	int64_t primidati= 0;
+	if (!franzpw_inizio(lista[0].sorgente, fs.franzen ? g_franzen : string(""), aes, sale, primidati))
+	{
+		color_red();
+		if (fs.franzen)
+			myprintf("03605! Cannot open <<%Z>> with -franzen (wrong password? damaged?): nothing written\n", lista[0].sorgente.c_str());
+		else
+			myprintf("46717! <<%Z>> cannot be read, or it is too short to be an archive: nothing written\n", lista[0].sorgente.c_str());
 		color_restore();
 		return 2;
 	}
-	if (!vecchio.metti(uscita)) /// 65.25z1
+	if (aes)
 	{
-		lettore.close();
-		myprintf("46268! The old output <<%Z>> cannot be replaced (in use?): nothing done\n", uscita.c_str());
+#ifdef NOAES
+		myprintf("46752! <<%Z>> is AES-encrypted: this build has no AES (NOAES)\n", lista[0].sorgente.c_str());
 		return 2;
-	}
-	const bool	   aes	 = lettore.get_is_aes_too();
-	const uint64_t totale= lettore.get_file_data_size();
-	myprintf("03606: Franzen password of <<%Z>> => <<%Z>> (%s bytes, AES inside: %s)\n", sorgente.c_str(), uscita.c_str(), migliaia((int64_t)totale), aes ? "yes, untouched" : "no");
-	franzcri	  scrittore(g_franzen2.c_str(), g_franzen2.length(), 0, 0, 0, CRYPTO_PWHASH_ALG_DEFAULT, aes);
-	const int64_t rottiprima= g_franzen_scrittirotti;
-	if (!scrittore.open(uscita.c_str(), true))
-	{
-		lettore.close();
-		myprintf("03607! Cannot create <<%Z>>\n", uscita.c_str());
-		delete_file(uscita.c_str());
-		return 2;
-	}
-	std::vector<char> buffer(1 << 20);
-	XXH3_state_t	  stato;
-	(void)XXH3_128bits_reset(&stato);
-	uint64_t	  fatto = 0;
-	bool		  bene	= true;
-	const int64_t inizio= mtime();
-	while (bene && (fatto < totale))
-	{
-		const size_t n= (size_t)(((totale - fatto) < (uint64_t)buffer.size()) ? (totale - fatto) : (uint64_t)buffer.size());
-		if (!lettore.read_at_to(&buffer[0], n, fatto))
+#else
+		if (g_password == NULL)
 		{
-			myprintf("\n");
-			myprintf("03608! Cannot read <<%Z>> at %s\n", sorgente.c_str(), migliaia((int64_t)fatto));
-			bene= false;
-			break;
-		}
-		if (flagverify)
-			(void)XXH3_128bits_update(&stato, &buffer[0], n);
-		if (!scrittore.write(&buffer[0], n))
-		{
-			myprintf("\n");
-			myprintf("03609! Cannot write <<%Z>> at %s\n", uscita.c_str(), migliaia((int64_t)fatto));
-			bene= false;
-			break;
-		}
-		fatto+= n;
-		if (!flagnoeta)
-			myavanzamentoby1sec(fatto, totale, inizio);
-	}
-	scrittore.close();
-	lettore.close();
-	if (flagmemzero)
-		memset(&buffer[0], 0, buffer.size());
-	if (g_franzen_scrittirotti != rottiprima)
-		bene= false;
-	if (bene) /// the output opens with the new password, the same size, the same kind (AES inside or not)
-	{
-		franzcri prova(g_franzen2.c_str(), g_franzen2.length());
-		if ((!prova.open(uscita.c_str(), false)) || (prova.get_file_data_size() != totale) || (prova.get_is_aes_too() != aes))
-		{
-			myprintf("03610! The output does not open as it should with -franzen2\n");
-			bene= false;
-		}
-		else if (flagverify)
-		{
-			XXH3_state_t riletto;
-			(void)XXH3_128bits_reset(&riletto);
-			for (uint64_t letto= 0; bene && (letto < totale);)
+			if (isInputRedirected())
 			{
-				const size_t n= (size_t)(((totale - letto) < (uint64_t)buffer.size()) ? (totale - letto) : (uint64_t)buffer.size());
-				if (!prova.read_at_to(&buffer[0], n, letto))
-					bene= false;
-				else
-					(void)XXH3_128bits_update(&riletto, &buffer[0], n);
-				letto+= n;
+				myprintf("46720! <<%Z>> is AES-encrypted: -key is needed (it can be typed only on a terminal)\n", lista[0].sorgente.c_str());
+				return 2;
 			}
-			const XXH128_hash_t a= XXH3_128bits_digest(&stato);
-			const XXH128_hash_t b= XXH3_128bits_digest(&riletto);
-			if ((!bene) || (a.high64 != b.high64) || (a.low64 != b.low64))
+			const string spassword= mygetpasswordblind("Enter AES password: ", "-key");
+			if (spassword == "")
 			{
-				myprintf("03611! -verify: the output read back is NOT the source\n");
-				bene= false;
+				myprintf("46720! <<%Z>> is AES-encrypted: -key is needed\n", lista[0].sorgente.c_str());
+				return 2;
 			}
-			else
-				myprintf("03612: -verify: the output read back with -franzen2 is the source (XXH3)\n");
+			libzpaq::SHA256 sha256;
+			for (unsigned int i= 0; i < spassword.size(); i++)
+				sha256.put(spassword[i]);
+			memcpy(g_password_string, sha256.result(), 32);
+			g_password= g_password_string;
 		}
-		prova.close();
-		if (flagmemzero)
-			memset(&buffer[0], 0, buffer.size());
-	}
-	eol();
-	if (!bene)
-	{
-		if (delete_file(uscita.c_str()))
-			myprintf("03613! The Franzen password change failed: the output <<%Z>> was deleted\n", uscita.c_str());
-		return 2;
-	}
-	vecchio.conferma(); /// 65.25z1
-	myprintf("03614: Done <<%Z>> (%s bytes, the new Franzen password)\n", uscita.c_str(), migliaia(prendidimensionefile(uscita.c_str())));
-	return 0;
+		libzpaq::AES_CTR *prova= franzpw_aes(g_password, sale);
+		const bool		  giusta= franzpw_chiavegiusta(lista[0].sorgente, fs.franzen ? g_franzen : string(""), prova);
+		delete prova;
+		if (!giusta)
+		{
+			color_red();
+			myprintf("54642! Wrong key of the source (-key), or <<%Z>> is not a zpaq archive: nothing written\n", lista[0].sorgente.c_str());
+			color_restore();
+			return 2;
+		}
 #endif
-	myprintf("03615! -franzen2: Franzen is not in this build\n");
-	return 2;
+	}
+
+	/// the registry of the source (a backup, or a multipart of a -index): the dates of its lines, its algorithm
+	string			  testa		  = "";
+	string			  algsorgente = "";
+	vector<franzriga> righe;
+	if (fs.registro != "")
+		if (!franzriga_leggi(fs.registro, extractfilename(fs.modello), testa, algsorgente, righe))
+		{
+			color_yellow();
+			myprintf("46753$ <<%Z>> is not a registry of zpaqfranz (its first line): the new one is made from nothing\n", fs.registro.c_str());
+			color_restore();
+			testa	   = "";
+			algsorgente= "";
+			righe.clear();
+		}
+	const string algoritmo= flagbackupzeta ? string("ZETA") : (flagbackupxxh3 ? string("XXH3") : ((algsorgente != "") ? algsorgente : string("MD5")));
+	std::map<int, size_t> rigadi; /// the part => its line in the old registry
+	for (size_t r= 0; r < righe.size(); r++)
+		if (righe[r].parte && (rigadi.find(righe[r].numero) == rigadi.end()))
+			rigadi[righe[r].numero]= r;
+	/// 66.5c: the old registry has parts after the last one on the disk: they are gone, with their versions. A new index
+	/// and registry of the ones left would say a good backup (in place: of the old ones, the only proof of it). Gone on
+	/// purpose: the old index and _backup.txt aside, then makebackup on the parts (x_????????.zpaq)
+	for (std::map<int, size_t>::iterator r= rigadi.begin(); r != rigadi.end(); ++r)
+		if (r->first > (int)lista.size())
+		{
+			color_red();
+			myprintf("46776! <<%Z>> has the line of the part %d (<<%Z>>), the last one on the disk is %d: parts are missing. Nothing done (gone on purpose? The old index and _backup.txt aside, then makebackup on x_????????.zpaq)\n",
+					 fs.registro.c_str(), r->first, righe[r->second].nome.c_str(), (int)lista.size());
+			color_restore();
+			return 2;
+		}
+
+	/// the names of the output
+	string base;
+	if (inplace)
+		base= fs.bs.base;
+	else
+	{
+		string nomesorgente;
+		if (fs.tipo == FS_BACKUP)
+			nomesorgente= fs.bs.base;
+		else if (fs.tipo == FS_SINGOLO)
+			nomesorgente= extractfilepath(fs.nome) + prendinomefileebasta(fs.nome);
+		else
+		{
+			nomesorgente= fs.modello.substr(0, fs.modello.find('?'));
+			while ((nomesorgente != "") && (strchr("_-. ", nomesorgente[nomesorgente.size() - 1]) != NULL))
+				nomesorgente.erase(nomesorgente.size() - 1);
+		}
+		base= franzpw_cartella(destinazione, nomesorgente);
+		if (franzfinisce(base, ".franzen"))
+			base= base.substr(0, base.size() - 8);
+		if (franzfinisce(base, "_????????.zpaq"))
+			base= base.substr(0, base.size() - 14);
+		else
+			base= extractfilepath(base) + prendinomefileebasta(base);
+		if ((base.find('?') != string::npos) || (extractfilename(base) == ""))
+		{
+			myprintf("46754! The output of makebackup is the name of a backup (-to z:/y => y_????????.zpaq): <<%Z>> is not one\n", destinazione.c_str());
+			return 2;
+		}
+	}
+	const string modellofuori = base + "_????????.zpaq";
+	const string indicefuori  = base + "_00000000_backup.index";
+	const string registrofuori= base + "_00000000_backup.txt";
+	const string coda		  = fs.franzen ? ".franzen" : "";
+	/// 66.5c: a backup running on the output (in place: the source) stops it (its pid), then mine is there until the end
+	franzpwpid pid;
+	if (!pid.prendi(base + "_00000000.pid", "makebackup"))
+		return 2;
+	if (lista.size() > 99999999)
+	{
+		myprintf("46755! %d parts: too many for a backup\n", (int)lista.size());
+		return 2;
+	}
+	for (size_t i= 0; i < lista.size(); i++)
+	{
+		lista[i].uscita	   = inplace ? lista[i].sorgente : subpart(modellofuori, (int)i + 1) + coda;
+		lista[i].temporaneo= inplace ? string("") : lista[i].uscita + ".tmp";
+		lista[i].numero	   = (int)i + 1;
+	}
+	const string indicetemporaneo  = indicefuori + ".tmp"; /// its file: with coda (OutputArchive makes it so)
+	const string registrotemporaneo= registrofuori + ".tmp";
+
+	/// what of the output is there: in place the index and the registry (made again), else nothing (-force: replaced)
+	vector<string> vecchi;
+	if (!inplace)
+		franzpw_partiesistenti(modellofuori, vecchi);
+	vecchi.push_back(indicefuori);
+	vecchi.push_back(indicefuori + ".franzen");
+	vecchi.push_back(registrofuori);
+	vector<string> temporanei;
+	for (size_t i= 0; i < lista.size(); i++)
+		if (lista[i].temporaneo != "")
+			temporanei.push_back(lista[i].temporaneo);
+	temporanei.push_back(indicetemporaneo + coda);
+	temporanei.push_back(registrotemporaneo);
+	if (!inplace)
+	{
+		std::set<std::pair<uint64_t, uint64_t> > chisono;
+		vector<string>							 suoi;
+		for (size_t i= 0; i < lista.size(); i++)
+			suoi.push_back(lista[i].sorgente);
+		if (fs.registro != "")
+			suoi.push_back(fs.registro);
+		if (fs.indice != "")
+			suoi.push_back(fs.indice);
+		for (size_t i= 0; i < suoi.size(); i++)
+		{
+			uint64_t v= 0, f= 0, n= 0;
+			if (franz_qualefile(suoi[i], v, f, n))
+				chisono.insert(std::make_pair(v, f));
+		}
+		vector<string> tutti= vecchi;
+		tutti.insert(tutti.end(), temporanei.begin(), temporanei.end());
+		for (size_t i= 0; i < tutti.size(); i++)
+		{
+			if (!fileexists(tutti[i]))
+				continue;
+			uint64_t v= 0, f= 0, n= 0;
+			if (franz_qualefile(tutti[i], v, f, n) && (chisono.find(std::make_pair(v, f)) != chisono.end()))
+			{
+				myprintf("03584! The output <<%Z>> is (a part of) the source itself: refused (nothing done)\n", tutti[i].c_str());
+				return 2;
+			}
+		}
+		for (size_t i= 0; i < vecchi.size(); i++)
+			if (fileexists(vecchi[i]) && (!flagforce))
+			{
+				myprintf("32507! <<%Z>> exists (-force: replaced at the end, if all is good)\n", vecchi[i].c_str());
+				return 2;
+			}
+	}
+	for (size_t i= 0; i < temporanei.size(); i++)
+		if (fileexists(temporanei[i]))
+		{
+			if (!flagforce)
+			{
+				myprintf("32507! <<%Z>> exists (-force: replaced at the end, if all is good)\n", temporanei[i].c_str());
+				return 2;
+			}
+			if (!delete_file(temporanei[i].c_str()))
+			{
+				myprintf("46726! Cannot delete <<%Z>>\n", temporanei[i].c_str());
+				return 2;
+			}
+		}
+	int64_t totale= 0;
+	for (size_t i= 0; i < lista.size(); i++)
+		totale+= prendidimensionefile(lista[i].sorgente.c_str());
+	if (!flagspace)
+	{
+		const string dove= inplace ? indicefuori : lista[0].uscita;
+		if (!saggiascrivibilitacartella(dove))
+		{
+			myprintf("00827! Cannot write on output %Z\n", dove.c_str());
+			myprintf("00828! Aborting. Use -space to bypass and enforcing\n");
+			return 2;
+		}
+		const int64_t serve = (inplace ? 0 : totale) + totale / 64 + 65536;
+		const int64_t spazio= getfreespace(dove);
+		if (spazio < serve)
+		{
+			myprintf("00834! The free space seems tiny %s on %Z (%s needed)\n", migliaia(spazio), dove.c_str(), migliaia2(serve));
+			myprintf("00835! Aborting. Use -space to bypass and enforcing\n");
+			return 2;
+		}
+	}
+	const char *tipi[3]= {"single archive", "multipart", "backup"};
+	myprintf("\n");
+	myprintf("46756: makebackup, a %s of %d part(s), %s bytes%s\n", tipi[fs.tipo], (int)lista.size(), migliaia(totale), inplace ? ", in place" : "");
+	myprintf("46758: Source       <<%Z>>\n", (fs.tipo == FS_SINGOLO) ? lista[0].sorgente.c_str() : fs.modello.c_str());
+	myprintf("46759: Output       <<%Z>>%s\n", (modellofuori + coda).c_str(), inplace ? " (the parts as they are)" : "");
+	myprintf("46760: Index        <<%Z>>\n", (indicefuori + coda).c_str());
+	myprintf("46761: Registry     <<%Z>> (%s)\n", registrofuori.c_str(), algoritmo.c_str());
+	myprintf("46762: Encryption   %s%s%s\n", aes ? "AES" : "", (aes && fs.franzen) ? " + " : "", fs.franzen ? "Franzen" : (aes ? "" : "none"));
+
+	franzmb_pulizia pulisci;
+	for (size_t i= 0; i < temporanei.size(); i++)
+		pulisci.aggiungi(temporanei[i]);
+
+	/// 66.5c: the old index (a backup), its versions. More than the ones of the parts: versions are gone (a part that is
+	/// not there), nothing done. Fewer: it was behind, the new one has them all
+	int versioniindice= -1;
+	if (fs.indice != "")
+	{
+		const bool tantiprima= g_tantiarchivi;
+		g_tantiarchivi		 = true; /// a password that does not open it: thrown, not exit
+		try
+		{
+			int erroriindice= 0;
+			jidacreset();
+			read_archive(NULL, fs.bs.indice.c_str(), &erroriindice);
+			versioniindice= (int)ver.size() - 1;
+		}
+		catch (...)
+		{
+			versioniindice= -1;
+		}
+		g_tantiarchivi= tantiprima;
+		if (versioniindice < 0)
+		{
+			color_yellow();
+			myprintf("46777$ The old index <<%Z>> cannot be read: the new one is made from the parts\n", fs.indice.c_str());
+			color_restore();
+		}
+	}
+
+	/// 1. the index, from the parts of the source: as x -index makes it. A source damaged: nothing
+	const string archivioprima= archive;
+	const char	*indiceprima  = index;
+	int			 erroriprima  = 0;
+	int			 versioni	  = 0;
+	int			 frammenti	  = 0;
+	int64_t		 datih		  = 0; /// the d blocks, as the fragments (h) say
+	int64_t		 datic		  = 0; /// and as the versions (c) say
+	string		 errore		  = "";
+#ifndef NOFRANZEN
+	const bool nowriteprima= g_franzen_zpaq_nowrite;
+	const int64_t rottiprima= g_franzen_scrittirotti;
+#endif
+	try
+	{
+		archive= (fs.tipo == FS_SINGOLO) ? fs.nome : fs.modello;
+		jidacreset();
+		const int64_t sz= read_archive(NULL, archive.c_str(), &erroriprima);
+		versioni		= (int)ver.size() - 1;
+		frammenti		= (int)ht.size() - 1;
+		datih			= dhsize;
+		datic			= dcsize;
+		if (versioni < 1)
+			errore= "no version in the archive";
+		else if (erroriprima > 0)
+			errore= "damaged";
+		else if (datih != datic)
+			errore= "index"; /// 66.5c: no d blocks (an index, its c blocks with csize 0): its data are not there
+		else if (versioniindice > versioni)
+			errore= "lost";
+		else
+		{
+			char saltindice[32];
+			memcpy(saltindice, sale, sizeof(saltindice));
+			saltindice[0]^= '7' ^ 'z'; /// (as add makes it, gestisciindex takes it back)
+			index= indicetemporaneo.c_str();
+#ifndef NOFRANZEN
+			g_franzen_zpaq_nowrite= fs.franzen;
+#endif
+			scriviindice(sz, aes ? saltindice : NULL);
+		}
+	}
+	catch (std::exception &e)
+	{
+		errore= e.what();
+	}
+	archive= archivioprima;
+	index  = indiceprima;
+#ifndef NOFRANZEN
+	g_franzen_zpaq_nowrite= nowriteprima;
+	if ((errore == "") && (g_franzen_scrittirotti != rottiprima))
+		errore= "the index was not written well";
+#endif
+	if ((errore == "") && (!fileexists(indicetemporaneo + coda)))
+		errore= "the index is not there";
+	if (errore == "") /// read back
+	{
+		int erroriindice= 0;
+		try
+		{
+			jidacreset();
+			read_archive(NULL, indicetemporaneo.c_str(), &erroriindice);
+			if ((erroriindice > 0) || ((int)ver.size() - 1 != versioni) || ((int)ht.size() - 1 != frammenti) || (dhsize != datih))
+				errore= "the index made is not good";
+		}
+		catch (std::exception &e)
+		{
+			errore= string("the index made is not good: ") + e.what();
+		}
+	}
+	if (errore == "damaged")
+	{
+		/// a backup that looks good (its new registry: the hashes of the parts cut) of one that is not: no
+		color_red();
+		myprintf("46766! The source has %d error(s) (parts cut? t says them): makebackup does not make a backup of it that looks good. Extract (x) what matters, then a NEW backup (password copies it as it is): nothing done\n", erroriprima);
+		color_restore();
+		return 2;
+	}
+	if (errore == "index")
+	{
+		color_red();
+		myprintf("46780! <<%Z>> has not its data: its fragments are in %s bytes of d blocks, %s are there (an index?). makebackup wants the archive: nothing done\n",
+				 lista[0].sorgente.c_str(), migliaia(datih), migliaia2(datic));
+		color_restore();
+		return 2;
+	}
+	if (errore == "lost")
+	{
+		color_red();
+		myprintf("46778! The old index <<%Z>> has %d version(s), the parts %d: versions are missing (a part gone?). Nothing done (gone on purpose? The old index and _backup.txt aside, then makebackup on x_????????.zpaq)\n",
+				 fs.indice.c_str(), versioniindice, versioni);
+		color_restore();
+		return 2;
+	}
+	if (errore != "")
+	{
+		myprintf("46765! The index cannot be made (%s): nothing of the output is left\n", errore.c_str());
+		return 2;
+	}
+
+	/// 2. the parts: copied (in place: read), the hash of their line made meanwhile
+	std::vector<char> buf(1 << 20);
+	int64_t			  fatti = 0;
+	const int64_t	  inizio= mtime();
+	const string vecchioalgoritmo= (testa != "") ? algsorgente : string(""); /// 66.5c: the old lines checked with their own hash
+	for (size_t i= 0; i < lista.size(); i++)
+		if (!franzmb_passa(lista[i].sorgente, lista[i].temporaneo, algoritmo, vecchioalgoritmo, lista[i], buf, fatti, totale, inizio))
+		{
+			myprintf("46763! makebackup failed: nothing of the output is left\n");
+			return 2;
+		}
+	eol();
+	/// the parts against the old registry: what is different, or not there
+	int diverse= 0;
+	int senza  = 0;
+	if (testa != "")
+		for (size_t i= 0; i < lista.size(); i++)
+		{
+			std::map<int, size_t>::iterator r= rigadi.find(lista[i].numero);
+			if (r == rigadi.end())
+			{
+				senza++;
+				continue;
+			}
+			const franzriga &riga= righe[r->second];
+			bool			 uguale= (riga.dim == lista[i].dati) && (stringtolower(riga.quick) == stringtolower(lista[i].quickuscita));
+			if (uguale) /// 66.5c: with its algorithm, also when the new one is another (it was not checked)
+				uguale= (lista[i].hashsorgente != "") && (stringtolower(riga.hash) == stringtolower(lista[i].hashsorgente));
+			if (!uguale)
+			{
+				color_yellow();
+				myprintf("46764$ <<%Z>> is not as the old registry says: the new one has it as it is (t checks its data)\n", lista[i].sorgente.c_str());
+				color_restore();
+				diverse++;
+			}
+		}
+
+	/// 3. the registry: the lines of the parts, the date of the old line if there is one
+	const string ora   = dateToString(true, now());
+	string		 inizio_= testa;
+	if (inizio_ != "")
+	{
+		/// "$zpaqfranz backupfile|2|MD5|date|archive": its algorithm and its archive are the new ones
+		vector<string> campi;
+		size_t		   p= 0;
+		for (int k= 0; k < 4; k++)
+		{
+			const size_t q= inizio_.find('|', p);
+			if (q == string::npos)
+				break;
+			campi.push_back(inizio_.substr(p, q - p));
+			p= q + 1;
+		}
+		if (campi.size() == 4) /// (campi[3]: its date, kept)
+			inizio_= campi[0] + "|" + campi[1] + "|" + algoritmo + "|" + campi[3] + "|" + modellofuori;
+		else
+			inizio_= "";
+	}
+	if (inizio_ == "")
+		inizio_= "$zpaqfranz backupfile|2|" + algoritmo + "|" + ora + "|" + modellofuori;
+	string tutto= inizio_ + "\n";
+	for (size_t i= 0; i < lista.size(); i++)
+	{
+		std::map<int, size_t>::iterator r	= rigadi.find(lista[i].numero);
+		const string					data= ((r != rigadi.end()) && (righe[r->second].data != "")) ? righe[r->second].data : ora;
+		tutto+= franzriga_scrivi(lista[i].hashuscita, lista[i].dati, lista[i].quickuscita, data, lista[i].uscita);
+	}
+	{
+		FILE *f		 = cri_fopen(registrotemporaneo.c_str(), "wb");
+		bool  scritto= (f != NULL) && (fwrite(tutto.data(), 1, tutto.size(), f) == tutto.size());
+		if ((f != NULL) && (fclose(f) != 0))
+			scritto= false;
+		if (!scritto)
+		{
+			myprintf("46300! Error writing <<%Z>> (media full?)\n", registrotemporaneo.c_str());
+			return 2;
+		}
+	}
+	/// 4. -verify: the copies read back
+	if (flagverify && (!inplace))
+	{
+		for (size_t i= 0; i < lista.size(); i++)
+			if (!franzmb_rileggi(lista[i], buf))
+			{
+				myprintf("46737! -verify: <<%Z>> read back is NOT what was written\n", lista[i].temporaneo.c_str());
+				return 2;
+			}
+		myprintf("46767: -verify: the parts read back are the ones of the source\n");
+	}
+
+	/// 5. the old ones aside, the new ones with their names (the parts from the last one, the registry last)
+	franzdaparte vecchio;
+	for (size_t i= 0; i < vecchi.size(); i++)
+		if (fileexists(vecchi[i]) && (!vecchio.metti(vecchi[i], true)))
+		{
+			myprintf("46268! The old <<%Z>> cannot be replaced (in use?): nothing done\n", vecchi[i].c_str());
+			return 2;
+		}
+	vector<string> rinominati;
+	bool		   rinominato= true;
+	for (size_t i= lista.size(); rinominato && (i-- > 0);)
+	{
+		if (lista[i].temporaneo == "")
+			continue;
+		rinominato= (myrename(lista[i].temporaneo, lista[i].uscita) == 0);
+		if (rinominato)
+			rinominati.push_back(lista[i].uscita);
+	}
+	if (rinominato)
+	{
+		rinominato= (myrename(indicetemporaneo + coda, indicefuori + coda) == 0);
+		if (rinominato)
+			rinominati.push_back(indicefuori + coda);
+	}
+	if (rinominato)
+	{
+		rinominato= (myrename(registrotemporaneo, registrofuori) == 0);
+		if (rinominato)
+			rinominati.push_back(registrofuori);
+	}
+	if (!rinominato)
+	{
+		for (size_t i= 0; i < rinominati.size(); i++)
+			(void)delete_file(rinominati[i].c_str());
+		vecchio.ripristina();
+		myprintf("46763! makebackup failed (a rename): nothing of the output is left\n");
+		return 2;
+	}
+
+	/// 6. the output read as t does (without the data): as the source
+	if (!inplace)
+	{
+		myprintf("00845: Now quick check of the output file\n");
+		try
+		{
+			int erroriuscita= 0;
+			jidacreset();
+			read_archive(NULL, modellofuori.c_str(), &erroriuscita);
+			if ((erroriuscita != erroriprima) || ((int)ver.size() - 1 != versioni))
+				errore= "the output is not as the source";
+		}
+		catch (std::exception &e)
+		{
+			errore= e.what();
+		}
+		if (errore != "")
+		{
+			myprintf("46270! %s: the output is deleted\n", errore.c_str());
+			for (size_t i= 0; i < rinominati.size(); i++)
+				(void)delete_file(rinominati[i].c_str());
+			vecchio.ripristina();
+			return 2;
+		}
+	}
+	vecchio.conferma();
+	int esito= 0;
+	if ((diverse > 0) || (senza > 0) || (erroriprima > 0))
+		esito= 1;
+	if (senza > 0)
+	{
+		color_yellow();
+		myprintf("46768$ %d part(s) without their line in the old registry: the new one has them\n", senza);
+		color_restore();
+	}
+	if ((versioniindice >= 0) && (versioniindice < versioni)) /// 66.5c: an index behind its parts, made again
+	{
+		color_yellow();
+		myprintf("46779$ The old index had %d version(s), the parts %d: the new one has %d\n", versioniindice, versioni, versioni);
+		color_restore();
+		esito= 1;
+	}
+	myprintf("46769: Done: a backup of %d part(s), %d version(s) => <<%Z>>\n", (int)lista.size(), versioni, modellofuori.c_str());
+	myprintf("46770: Check it with testbackup %Z -verify -paranoid\n", base.c_str());
+	return esito;
 }
 
 int Jidac::checkpassword()
@@ -214162,10 +216877,100 @@ int Jidac::dircompare(bool i_flagonlysize, bool i_flagrobocopy)
 	return risultato;
 }
 
+/*
+	66.5e: c -checksum (and r -checksum), the hashes AFTER the scan. They were taken during it (myaddfile), with no
+	total to count down to: now the bytes of each folder are known, and every row has its ETA, right after the name
+	of the hash (the same for every row: nothing out of line). -ssd: one thread, and one row, for each folder; else
+	one row for all of them, one folder after the other. 99:99:99 = it cannot be said (no speed yet, or more than that)
+*/
+struct tparametricontrollo
+{
+	DTMap  *dt;
+	int		riga;	/// -ssd: the folder; else 0, every folder
+	int64_t durata; /// ms, of this folder
+	tparametricontrollo() : dt(NULL), riga(0), durata(0)
+	{
+	}
+};
+static vector<int64_t> g_hashdafare;	  /// the bytes of each row
+static vector<int64_t> g_hashinizio;	  /// when each row began (ms)
+static int64_t		   g_hashstampa= 0; /// the last time the rows were printed
+
+static string hash_eta(int64_t i_fatti, int64_t i_totale, int64_t i_inizio)
+{
+	if (i_fatti >= i_totale)
+		return "00:00:00";
+	const int64_t trascorso= mtime() - i_inizio;
+	if ((i_fatti <= 0) || (trascorso <= 0))
+		return "99:99:99";
+	const double secondi= (double)(i_totale - i_fatti) * (double)trascorso / (double)i_fatti / 1000.0;
+	if (secondi > 99.0 * 3600 + 59 * 60 + 59)
+		return "99:99:99";
+	const int s= (int)(secondi + 0.999); /// up: 00:00:00 only when it is done
+	char	  risultato[16];
+	snprintf(risultato, sizeof(risultato), "%02d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+	return risultato;
+}
+/// every row (g_mylock held); i_su: then back up over them, for the next time
+static void hash_righe(bool i_su)
+{
+	unsigned int righe= g_arraybytescanned.size();
+	if ((terminalheight() > 5) && ((int)righe > (terminalheight() - 5)))
+		righe= terminalheight() - 5;
+	for (unsigned int i= 0; i < righe; i++)
+	{
+		int64_t trascorso= mtime() - g_hashinizio[i];
+		if (trascorso <= 0)
+			trascorso= 1;
+		myprintf("%s %s |%03d|%10s %12s @ %10s/s\n", g_thechosenhash_str.c_str(), hash_eta(g_arraybytescanned[i], g_hashdafare[i], g_hashinizio[i]).c_str(), (int)i,
+				 tohuman(g_arraybytescanned[i]), migliaia(g_arrayfilescanned[i]), tohuman2(g_arraybytescanned[i] * 1000 / trascorso));
+	}
+	if (i_su && (!flagsilent) && (!flagnoconsole))
+	{
+		setupConsole();
+		printf("\033[%dA", (int)righe);
+		restoreConsole();
+	}
+	fflush(stdout);
+}
+static void hash_cartella(tparametricontrollo *io_par)
+{
+	const int64_t inizio= mtime();
+	for (DTMap::iterator p= io_par->dt->begin(); p != io_par->dt->end(); ++p)
+	{
+		if ((p->first == "") || isdirectory(p->first))
+			continue;
+		const int64_t partenza= mtime();
+		g_dimensione		  = 0;
+		franz_do_hash calcolo(g_thechosenhash);
+		p->second.hexhash= calcolo.filehash(0, p->first, false, 0, p->second.size);
+		if (flagverbose)
+			myprintf("%s: |%s| [%d] %6.3f %Z\n", g_thechosenhash_str.c_str(), p->second.hexhash.c_str(), io_par->riga, (mtime() - partenza) / 1000.0, p->first.c_str());
+		pthread_mutex_lock(&g_mylock);
+		g_arraybytescanned[io_par->riga]+= p->second.size;
+		g_arrayfilescanned[io_par->riga]++;
+		if ((!flagnoeta) && (mtime() - g_hashstampa >= 1000))
+		{
+			g_hashstampa= mtime();
+			hash_righe(true);
+		}
+		pthread_mutex_unlock(&g_mylock);
+	}
+	io_par->durata+= mtime() - inizio;
+}
+static void *hash_thread(void *t)
+{
+	hash_cartella((tparametricontrollo *)t);
+	pthread_exit(NULL);
+	return 0;
+}
+
 /// scans one or more directories, with one or more threads
 /// return total time
 int64_t Jidac::franzparallelscandir(bool i_flaghash, bool i_recursive, bool i_forcedir)
 {
+	const bool hashdopo= i_flaghash; /// 66.5e: the scan only, the hashes after it (see the end)
+	i_flaghash		   = false;
 	files_edt.clear();
 	files_size.clear();
 	files_count.clear();
@@ -214345,6 +217150,71 @@ int64_t Jidac::franzparallelscandir(bool i_flaghash, bool i_recursive, bool i_fo
 			files_count.push_back(dircount);
 			files_time.push_back(mtime() - blockstart);
 		}
+	}
+	if (hashdopo && (files_edt.size() > 0))
+	{
+		const bool		   parallelo= flagssd && (files_edt.size() > 1);
+		const unsigned int righe	= parallelo ? files_edt.size() : 1;
+		g_arraybytescanned.assign(righe, 0);
+		g_arrayfilescanned.assign(righe, 0);
+		g_hashdafare.assign(righe, 0);
+		int64_t nfile = 0;
+		int64_t totale= 0;
+		for (unsigned int i= 0; i < files_edt.size(); i++)
+			for (DTMap::iterator p= files_edt[i].begin(); p != files_edt[i].end(); ++p)
+				if ((p->first != "") && (!isdirectory(p->first)))
+				{
+					g_hashdafare[parallelo ? i : 0]+= p->second.size;
+					totale+= p->second.size;
+					nfile++;
+				}
+		myprintf("01708: Hashing (%s) %s files, %s%s\n", g_thechosenhash_str.c_str(), migliaia(nfile), tohuman(totale), parallelo ? ": one thread for each folder (-ssd)" : "");
+		vector<tparametricontrollo> parametri(files_edt.size());
+		for (unsigned int i= 0; i < files_edt.size(); i++)
+		{
+			parametri[i].dt	 = &files_edt[i];
+			parametri[i].riga= parallelo ? (int)i : 0;
+		}
+		const bool cursore= (!flagsilent) && (!flagnoeta) && (!flagnoconsole);
+		if (cursore)
+		{
+			setupConsole();
+			printf("\033[?25l");
+			fflush(stdout);
+			restoreConsole();
+		}
+		g_hashinizio.assign(righe, mtime());
+		g_hashstampa= mtime(); /// the first rows in a second: quicker than that, the last ones only
+		if (parallelo)
+		{
+			std::vector<pthread_t> fili(files_edt.size(), 0);
+			for (unsigned int i= 0; i < files_edt.size(); i++)
+				if (pthread_create(&fili[i], NULL, hash_thread, (void *)&parametri[i]))
+				{
+					myprintf("01696: Error creating thread\n");
+					seppuku(2);
+				}
+			for (unsigned int i= 0; i < files_edt.size(); i++)
+				pthread_join(fili[i], NULL);
+		}
+		else
+			for (unsigned int i= 0; i < files_edt.size(); i++)
+				hash_cartella(&parametri[i]);
+		if (!flagnoeta)
+		{
+			pthread_mutex_lock(&g_mylock);
+			hash_righe(false); /// how it ended (ETA 00:00:00), and below it what comes next
+			pthread_mutex_unlock(&g_mylock);
+		}
+		if (cursore)
+		{
+			setupConsole();
+			printf("\033[?25h");
+			fflush(stdout);
+			restoreConsole();
+		}
+		for (unsigned int i= 0; i < files_edt.size(); i++)
+			files_time[i]+= parametri[i].durata;
 	}
 	return mtime() - startscan;
 }
@@ -245839,27 +248709,15 @@ string Jidac::getbackupnameifany(const string& i_filename)
 			myprintf("03456: getbackupnameifany wildcards <<%Z>>\n", i_filename.c_str());
 		return i_filename;
 	}
-	string temp = extractfilepath(i_filename) + prendinomefileebasta(i_filename) + "_00000001.zpaq";
-	string temp2= extractfilepath(i_filename) + prendinomefileebasta(i_filename) + "_00000000_backup.index";
-	string temp3= extractfilepath(i_filename) + prendinomefileebasta(i_filename) + "_00000000_backup.txt";
-
-	if (fileexists(temp))
+	/// 66.5b: trovabackup on the name without its extension, as before (x, x.zpaq: the backup x_????????, if it is
+	/// there; an index named as it is stays that file). Now a backup of franzen files too (it wanted x_00000001.zpaq in
+	/// clear, then "Archive not found: x.zpaq"), and with its index or its _backup.txt (it wanted both)
+	franzbackup b;
+	if (trovabackup(extractfilepath(i_filename) + prendinomefileebasta(i_filename), b))
 	{
 		if (flagdebug)
-			myprintf("03457: temp backup file name EXIST <<%Z>>\n", temp.c_str());
-		if (fileexists(temp2))
-		{
-			if (flagdebug)
-				myprintf("03458: temp2 backup file name EXIST <<%Z>>\n", temp2.c_str());
-			if (fileexists(temp3))
-			{
-				if (flagdebug)
-					myprintf("03459: temp3 backup file name EXIST <<%Z>>\n", temp3.c_str());
-				string finale= extractfilepath(i_filename) + prendinomefileebasta(i_filename) + "_????????.zpaq";
-
-				return finale;
-			}
-		}
+			myprintf("03458: backup <<%Z>>\n", b.parti.c_str());
+		return extractfilepath(i_filename) + extractfilename(b.parti);
 	}
 	if (flagdebug)
 		myprintf("03460: cannot find backup files\n");
@@ -258823,7 +261681,8 @@ static const franzscegliriga g_sceglirighe[]= {
 	{"image", "-raw -image -force -space", "-to", "Where: x.vhd x.vhdx x.vmdk x.raw, a folder, a drive (G: with -image)", "", false},
 	{"crop", "-kill -force", "-to", "The smaller archive to write", "", false},
 	{"trim", "-kill -verify", "-to", "The trimmed archive to write", "", false},
-	{"password", "", "", "", "", false},
+	{"password", "-force -verify -space", "-to", "The output (of the same kind: an archive, y => y_????.zpaq, a backup y)", "", false}, /// 66.5a
+	{"makebackup", "-force -verify -space -backupxxh3 -backupzeta", "-to", "The backup to make (y => y_????????.zpaq; nothing, with -force: in place)", "", false}, /// 66.5b
 	{"ls", "", "", "", "", false},
 	{"tui", "", "", "", "", false},
 	{"gui", "", "", "", "", false},
@@ -284176,6 +287035,8 @@ struct gd_fonte
 	string			dove;	   /// "Google Drive", "the SFTP server"
 	string			comando;   /// "work google"
 	string			titolo;	   /// of the column of the list
+	string			manager;   /// 66.5f: "Google", "SFTP": the header, as every manager (zpaqfranz X manager: ...)
+	string			chi;	   /// 66.5f: where, who, what (the Proxmox manager: host, user, version)
 	bool			md5pronto; /// the md5 of every file comes with the list (Google)
 	zpaqfranzsftp2 *client;	   /// SFTP, connected
 	string			remoto;	   /// SFTP: the remote folder, with its /
@@ -285375,21 +288236,27 @@ static int gd_menu(gd_fonte &io, const vector<string> &i_a)
 	int ultimo= 0;
 	while (true)
 	{
+		/// 66.5f: as every manager (work proxmox, work vss): it was a line of text, and "  1  " instead of " 1. "
 		myprintf("\n");
-		myprintf("%s (nothing is changed on %s)\n", io.comando.c_str(), io.dove.c_str());
-		myprintf("  1  The backups again (read now)\n");
-		myprintf("  2  The files of a backup\n");
-		myprintf("  3  Check a backup (every part of its registry there, with its size)\n");
+		printbar('=');
+		color_cyan();
+		myprintf("   zpaqfranz %s manager: %s\n", io.manager.c_str(), io.chi.c_str());
+		color_restore();
+		printbar('=');
+		myprintf(" 1. The backups again (read now)\n");
+		myprintf(" 2. The files of a backup\n");
+		myprintf(" 3. Check a backup (every part of its registry there, with its size)\n");
 		if (io.md5pronto)
-			myprintf("  4  Verify a backup (and the md5 of Google of every part: nothing is downloaded)\n");
+			myprintf(" 4. Verify a backup (and the md5 of Google of every part: nothing is downloaded)\n");
 		else
-			myprintf("  4  Verify a backup (and the md5 of every part: md5sum on the server, by ssh)\n");
-		myprintf("  5  Check all\n");
-		myprintf("  6  Verify all\n");
-		myprintf("  7  Download a backup here (resumable), then testbackup -verify\n");
-		myprintf("  8  Paranoid a backup: verify, and every part here too (size and md5)\n");
-		myprintf("  9  Paranoid all\n");
-		myprintf("  0  Exit\n");
+			myprintf(" 4. Verify a backup (and the md5 of every part: md5sum on the server, by ssh)\n");
+		myprintf(" 5. Check all\n");
+		myprintf(" 6. Verify all\n");
+		myprintf(" 7. Download a backup here (resumable), then testbackup -verify\n");
+		myprintf(" 8. Paranoid a backup: verify, and every part here too (size and md5)\n");
+		myprintf(" 9. Paranoid all\n");
+		myprintf(" 0. Exit\n");
+		printbar('=');
 		myprintf("Choice: ");
 		const int scelta= gd_scelta();
 		if (scelta == -1)
@@ -285456,6 +288323,8 @@ int Jidac::googlework()
 	io.dove		= "Google Drive";
 	io.comando	= "work google";
 	io.titolo	= string("Backup (") + gd_nomeradice() + "/...)";
+	io.manager	= "Google";
+	io.chi		= "Google Drive, " + g_gd_account + ", " + gd_nomeradice() + "/, read only";
 	io.md5pronto= true;
 	io.jidac	= this;
 	io.leggi	= gd_googleleggi;
@@ -285487,6 +288356,8 @@ int Jidac::sftpwork()
 	io.dove		= "the SFTP server";
 	io.comando	= "work sftp";
 	io.titolo	= "Backup (in " + io.remoto + ")";
+	io.manager	= "SFTP";
+	io.chi		= g_sftp_host + ":" + myto_string((int64_t)g_sftp_port) + ", " + g_sftp_user + ", " + io.remoto + ", read only";
 	io.md5pronto= false;
 	io.client	= &client;
 	io.jidac	= this;
@@ -286208,24 +289079,25 @@ std::string Jidac::getwinver(WindowsVersionInfo &o_myver)
 	return result;
 }
 
-void printMenu()
+/// 66.5f: the header of every manager (work vss, proxmox, google, sftp): "zpaqfranz X manager: where, who, what"
+void printMenu(const string &i_chi)
 {
 	myprintf("\n");
 	printbar('=');
 	color_cyan();
-	myprintf("   franzVSS manager\n");
+	myprintf("   zpaqfranz VSS manager: %s\n", i_chi.c_str());
 	color_restore();
 	printbar('=');
-	myprintf("1. Create VSS Snapshot\n");
-	myprintf("2. Delete Current Snapshot\n");
-	myprintf("3. List All VSS Snapshots\n");
-	myprintf("4. Delete All VSS Snapshots\n");
-	myprintf("5. Create Symbolic Link (mklink)\n");
-	myprintf("6. Show Current Snapshot Info\n");
-	myprintf("7. Full Test (Create + Link + Info)\n");
-	myprintf("8. Stress Test (Multiple Create/Delete)\n");
-	myprintf("9. Create Locked Test File\n");
-	myprintf("0. Exit\n");
+	myprintf(" 1. Create VSS Snapshot\n");
+	myprintf(" 2. Delete Current Snapshot\n");
+	myprintf(" 3. List All VSS Snapshots\n");
+	myprintf(" 4. Delete All VSS Snapshots\n");
+	myprintf(" 5. Create Symbolic Link (mklink)\n");
+	myprintf(" 6. Show Current Snapshot Info\n");
+	myprintf(" 7. Full Test (Create + Link + Info)\n");
+	myprintf(" 8. Stress Test (Multiple Create/Delete)\n");
+	myprintf(" 9. Create Locked Test File\n");
+	myprintf(" 0. Exit\n");
 	printbar('=');
 	myprintf("Choice: ");
 }
@@ -286745,13 +289617,16 @@ void Jidac::vssmenu()
 	}
 
 	franzVSS vss;
+	/// 66.5f: computer, user, Windows (the Proxmox manager: host, user, version)
+	WindowsVersionInfo versione;
+	const string	   chi= win_getcomputername() + ", " + win_getusername() + ", " + getwinver(versione);
 
 	int	 choice;
 	bool running= true;
 
 	while (running)
 	{
-		printMenu();
+		printMenu(chi);
 
 		if (scanf("%d", &choice) != 1)
 		{
@@ -314661,15 +317536,30 @@ class franzmonta
 };
 
 /// mount x.vhd Y: the volume gets Y: (and loses the letters Windows gave it)
+/// 66.5d: a volume has ONE drive letter (a second one: error 87, tried), so the old one has to go first; but when Y:
+/// cannot be given it comes back. The volume was left with no letter at all. Already Y:: nothing to do
 static bool franzmonta_lettera(const franzmonta_volume &i_volume, char i_lettera)
 {
+	if (i_volume.lettere.find(i_lettera) != string::npos)
+		return true;
+	string tolte= "";
 	for (size_t i= 0; i < i_volume.lettere.size(); i++)
 	{
 		wchar_t vecchia[4]= {(wchar_t)i_volume.lettere[i], L':', L'\\', 0};
-		DeleteVolumeMountPointW(vecchia);
+		if (DeleteVolumeMountPointW(vecchia))
+			tolte+= i_volume.lettere[i];
 	}
 	wchar_t nuova[4]= {(wchar_t)i_lettera, L':', L'\\', 0};
-	return SetVolumeMountPointW(nuova, i_volume.guid.c_str()) != 0;
+	if (SetVolumeMountPointW(nuova, i_volume.guid.c_str()))
+		return true;
+	const DWORD e= GetLastError();
+	for (size_t i= 0; i < tolte.size(); i++)
+	{
+		wchar_t vecchia[4]= {(wchar_t)tolte[i], L':', L'\\', 0};
+		SetVolumeMountPointW(vecchia, i_volume.guid.c_str());
+	}
+	SetLastError(e); /// (the caller says it)
+	return false;
 }
 
 /// not an administrator: the very same command again, elevated (UAC), in a window of its own
@@ -314818,12 +317708,18 @@ int Jidac::montadisco()
 			break;
 		Sleep(250);
 	}
+	bool letteramancata= false; /// 66.5d: Y: asked and not given is said by the exit code too (it was a line only)
 	if ((richiesta != 0) && (volumi.size() > 0))
 	{
 		if (franzmonta_lettera(volumi[0], richiesta))
 			volumi= disco.volumi();
 		else
-			myprintf("77107$ Cannot give %c: to the volume (error %lu)\n", richiesta, (unsigned long)GetLastError());
+		{
+			const DWORD e= GetLastError();
+			myprintf("77107$ Cannot give %c: to the volume (error %lu): its letter given back\n", richiesta, (unsigned long)e);
+			letteramancata= true;
+			volumi= disco.volumi();
+		}
 	}
 	if (volumi.size() == 0)
 		myprintf("77110$ No volume on the disk (not formatted, or a file system Windows does not know)\n");
@@ -314854,20 +317750,52 @@ int Jidac::montadisco()
 	int risultato= 0;
 	if (flagtest)
 	{
-		/// -test: every volume with a letter can be read (its root), then detach
+		/// -test: every volume can be read (its root), then detach
 		for (size_t i= 0; i < volumi.size(); i++)
-			for (size_t k= 0; k < volumi[i].lettere.size(); k++)
+		{
+			if (volumi[i].lettere == "")
 			{
-				const wstring	 cerca= wstring(1, (wchar_t)volumi[i].lettere[k]) + L":\\*";
+				/// 66.5d: without a letter, by its name (\\?\Volume{...}\): skipped, an image with an unreadable
+				/// volume (and a good one) passed
+				const wstring	 cerca= volumi[i].guid + L"*";
 				WIN32_FIND_DATAW dati;
 				HANDLE			 h= FindFirstFileW(cerca.c_str(), &dati);
 				int64_t			 n= 0;
+				const DWORD		 e= (h == INVALID_HANDLE_VALUE) ? GetLastError() : ERROR_SUCCESS;
 				if (h != INVALID_HANDLE_VALUE)
 				{
 					do
 						n++;
 					while (FindNextFileW(h, &dati));
 					FindClose(h);
+				}
+				if ((h != INVALID_HANDLE_VALUE) || (e == ERROR_FILE_NOT_FOUND)) /// (a root has no . and ..: empty = not found)
+					myprintf("77124: %s (no letter) %s entries\n", wtou(volumi[i].guid.c_str()).c_str(), migliaia(n));
+				else
+				{
+					myprintf("77125! %s (no letter) cannot be read: %s\n", wtou(volumi[i].guid.c_str()).c_str(), decodewinerror(e, "", false).c_str());
+					risultato= 2;
+				}
+				continue;
+			}
+			for (size_t k= 0; k < volumi[i].lettere.size(); k++)
+			{
+				const wstring	 cerca= wstring(1, (wchar_t)volumi[i].lettere[k]) + L":\\*";
+				WIN32_FIND_DATAW dati;
+				HANDLE			 h= FindFirstFileW(cerca.c_str(), &dati);
+				int64_t			 n= 0;
+				/// 66.5d: an empty volume is not an unreadable one (a root has no . and ..: FindFirstFile says
+				/// "not found"), it was 77112 and rc 2
+				const bool vuota= (h == INVALID_HANDLE_VALUE) && (GetLastError() == ERROR_FILE_NOT_FOUND);
+				if ((h != INVALID_HANDLE_VALUE) || vuota)
+				{
+					if (h != INVALID_HANDLE_VALUE)
+					{
+						do
+							n++;
+						while (FindNextFileW(h, &dati));
+						FindClose(h);
+					}
 					myprintf("77111: %c:\\ %s entries\n", volumi[i].lettere[k], migliaia(n));
 				}
 				else
@@ -314876,7 +317804,8 @@ int Jidac::montadisco()
 					risultato= 2;
 				}
 			}
-		if (prima == 0)
+		}
+		if (volumi.size() == 0) /// 66.5d: (it was "no letter": every volume is read now, with one or not)
 			risultato= 2;
 	}
 	else
@@ -314911,6 +317840,8 @@ int Jidac::montadisco()
 			CloseHandle(padre);
 		SetConsoleCtrlHandler(franzmonta_ctrl, FALSE);
 	}
+	if (letteramancata && (risultato == 0))
+		risultato= 1;
 	if (disco.smonta())
 		myprintf("77114: %Z detached\n", file.c_str());
 	else

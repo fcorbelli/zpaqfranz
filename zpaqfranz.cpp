@@ -86,38 +86,65 @@ OTHER DEALINGS IN THE SOFTWARE.
 #undef ZPAQLIBSODIUM
 #endif
 
+/// 66.8h: the cryptography of the system in place of the one built in. By default (every build) it is inside: Mbed TLS
+/// for the e-mail and the HTTPS of Proxmox, franzsodium for Franzen; the one of the system is loaded at run time,
+/// only when asked for: -openssl, -libsodium. For whoever cannot have it inside (a Linux distribution):
+///   USE_OPENSSL    -openssl always: Mbed TLS is not compiled at all, OpenSSL 3 (or later) is linked (-lssl -lcrypto)
+///   USE_LIBSODIUM  -libsodium always: franzsodium (Monocypher) is not compiled at all, libsodium is linked (-lsodium).
+///                  No -franzsodium, no -sodiumcheck (00604) and no -wireguard, which has its own X25519 and BLAKE2s
+/// Each one can be used alone. *nix only: ignored on Windows, and where there is no such code (OPEN, NOEMAIL, NOFRANZEN)
+
 /// 65.20a: -DBUILD_FEDORA, the build for the Fedora package (and for whoever wants the same): no cryptography
-/// of its own in the binary. The sum of four switches, each one can be used alone:
-///   NOAES      no AES and no scrypt: no -key -key2 -keyfile FRANZKEY, no password and checkpassword,
-///              an archive encrypted with -key cannot be read (03870-03874, exit code 2)
-///   NOFRANZEN  no Franzen: no franzsodium (from Monocypher), no libsodium (00574 00576 00590)
-///   NOEMAIL    no Mbed TLS: no work email, no TLS of work prox and work proxmox
-///   NOUPDATE   no update, and so no RSA to check the signature of its .p7m (03875)
+/// of its own in the binary, only the one of the system (66.8h: before, none at all). It sets:
+///   NOAES          no AES and no scrypt: no -key -key2 -keyfile FRANZKEY, no password and checkpassword,
+///                  an archive encrypted with -key cannot be read (03870-03874, exit code 2)
+///   USE_LIBSODIUM  Franzen with libsodium. With -DNOFRANZEN too: no Franzen (00574 00576 00590)
+///   USE_OPENSSL    the e-mail and Proxmox with OpenSSL. With -DNOEMAIL too: no work email, no TLS of work prox(mox)
+///   NOUPDATE       no update, and so no RSA to check the signature of its .p7m (03875)
 /// and (65.20c) no SFTP, even with -DSFTP on the command line: no libcurl and no libssh loaded at run time
+/// On Windows or with OPEN, BUILD_FEDORA disables both features because the system backends are unavailable here.
 /// What stays, on purpose:
 ///   - the hashes. SHA-1 is the zpaq format (the deduplication); SHA-2, SHA-3, BLAKE3, MD5, XXH3... check the
 ///     integrity of the files, they do not encrypt anything
 ///   - the random numbers of the system
 /// The archives in clear are the same as in any other build
+/// To compile (66.8h: before, nothing): openssl-devel and libsodium-devel, then -lssl -lcrypto -lsodium
 #ifdef BUILD_FEDORA
 #ifndef NOAES
 #define NOAES
 #endif
+#if defined(_WIN32) || defined(OPEN) || !defined(ZPAQFULL) /// Fedora must never fall back to embedded crypto
 #ifndef NOFRANZEN
 #define NOFRANZEN
 #endif
 #ifndef NOEMAIL
 #define NOEMAIL
 #endif
+#endif
+#ifndef USE_OPENSSL
+#define USE_OPENSSL
+#endif
+#ifndef USE_LIBSODIUM
+#define USE_LIBSODIUM
+#endif
 #ifndef NOUPDATE
 #define NOUPDATE
 #endif
-#undef ZPAQLIBSODIUM /// no Franzen, so no libsodium (on Windows: not even its .dll among the resources)
 #undef SFTP			 /// 65.20c: whatever the command line says (Fedora's spec gives -DSFTP)
 #endif // BUILD_FEDORA
+#if defined(_WIN32) || defined(NOEMAIL) || defined(OPEN) || !defined(ZPAQFULL)
+#undef USE_OPENSSL
+#endif
+#if defined(_WIN32) || defined(NOFRANZEN) || defined(OPEN) || !defined(ZPAQFULL)
+#undef USE_LIBSODIUM
+#endif
+#if defined(USE_LIBSODIUM) || defined(NOFRANZEN)
+#undef ZPAQLIBSODIUM /// linked, or not wanted: not loaded at run time (on Windows: not even its .dll among the resources)
+#define NOWIREGUARD
+#endif
 
-#define ZPAQ_VERSION "66.7g"
-#define ZPAQ_DATE "(2026-12-21)"
+#define ZPAQ_VERSION "66.8s"
+#define ZPAQ_DATE "(2026-12-26)"
 
 
 /*
@@ -336,6 +363,12 @@ https://github.com/fcorbelli/zpaqfranz/wiki/Security-open-software
 /// (g++ -O3 -DANCIENT -Dunix zpaqfranz.cpp -o zpaqfranz -pthread, no -ldl) did not link any more since 65.18e
 #ifdef ANCIENT
 #undef ZPAQLIBSODIUM
+#endif
+
+/// 66.8h: -openssl, the TLS of OpenSSL (loaded at run time) in place of Mbed TLS (inside). As above: not where there is no
+/// dlopen for sure. Not on Windows (there the certificates of the system are already used). With USE_OPENSSL: the only one
+#if defined(USE_OPENSSL) || (defined(ZPAQFULL) && !defined(NOEMAIL) && !defined(_WIN32) && !defined(ANCIENT))
+#define ZPAQOPENSSL
 #endif
 
 
@@ -1321,7 +1354,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     Its block (from POSTAMI BEGIN to POSTAMI END) holds a subset of Mbed TLS: see 30.
     Left out of the build by -DNOEMAIL (-DOPEN sets it).
 
-30 [Apache License 2.0]        Mbed TLS 3.6.4 Copyright The Mbed TLS Contributors https://github.com/Mbed-TLS/mbedtls
+30 [Apache License 2.0]        Mbed TLS 3.6.8 Copyright The Mbed TLS Contributors https://github.com/Mbed-TLS/mbedtls
  /// LICENSE_START.30
  /// LICENSE_END.30
     Inside the block of postami (29), from BEGIN MBEDTLS AMALGAMATION to END MBEDTLS AMALGAMATION.
@@ -1342,12 +1375,13 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     limitations under the License.
 
     Changes (Apache License 2.0, section 4b): this is NOT the Mbed TLS distribution.
-    It is a subset of v3.6.4 configured as a TLS 1.2 client (ECDHE-RSA/ECDHE-ECDSA,
+    It is a subset of v3.6.8 configured as a TLS 1.2 client (ECDHE-RSA/ECDHE-ECDSA,
     AES-GCM, ChaCha20-Poly1305, AES-CBC, X25519/P-256/P-384, X.509 with RSA and ECDSA),
     put into one block and mechanically transformed: comments, code disabled by the
     configuration and unused functions, types and macros removed; static names made
     unique; C99 constructs turned into C++98 (casts, positional initializers).
-    Otherwise unmodified. Left out of the build by -DNOEMAIL (-DOPEN sets it).
+    Otherwise unmodified. Left out of the build by -DNOEMAIL (-DOPEN sets it)
+    and by -DUSE_OPENSSL (OpenSSL in its place).
 
 31 [BSD 2-Clause OR CC0 1.0]   Monocypher 4.0.2 Copyright (c) 2017-2019 Loup Vaillant https://monocypher.org
  /// LICENSE_START.31
@@ -1357,7 +1391,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     Taken from Monocypher, unmodified but for a namespace, the prefix of its macros and ULL on its
     64 bit constants; its notice is inside the block. Since 65.18e what Franzen uses by default,
     on every platform (ESX and NAS too); libsodium only with -libsodium, where built with ZPAQLIBSODIUM.
-    Where Franzen is: everywhere but the open build.
+    Where Franzen is: everywhere but the open build. Left out of the build by -DUSE_LIBSODIUM (libsodium in its place).
 
 32 [MIT License]               Komla strong (JPEG mode) Copyright (c) 2026 Komla contributors https://github.com/paatai/Compress
  /// LICENSE_START.32
@@ -1576,11 +1610,13 @@ https://github.com/fcorbelli/zpaqfranz/blob/main/Makefile
 
 make help shows everything. In short (gmake on the BSDs and Solaris):
 make                          JIT and HWSHA2 on x86, NOJIT elsewhere, -DBIG on big endian CPUs, SFTP
-make ENABLE_ZPAQMOUNT=yes     with the mount command (FUSE)
+make MOUNT=yes                with the mount command (FUSE)
 make static                   static, no SFTP and no mount (NAS, containers, rescue)
-make BUILD_FEDORA=yes         no cryptography of its own (see -DBUILD_FEDORA), or one at a time:
-                              ENABLE_AES=no ENABLE_FRANZEN=no ENABLE_EMAIL=no ENABLE_UPDATE=no
-make install ENABLE_STRIP=no ENABLE_DIRLINK=no PREFIX=/usr DESTDIR=...   for a package
+make FEDORA=yes               no cryptography of its own, only OpenSSL and libsodium (see -DBUILD_FEDORA), or one at a time:
+                              OPENSSL=yes LIBSODIUM=yes (with FEDORA=yes: OPENSSL=no is no TLS, LIBSODIUM=no is no Franzen)
+                              (since 66.8h it wants openssl-devel and libsodium-devel: see -DBUILD_FEDORA)
+                              AES=no FRANZEN=no EMAIL=no UPDATE=no (the names of before, ENABLE_AES and so on, are good too)
+make install STRIP=no DIRLINK=no PREFIX=/usr DESTDIR=...   for a package
 make CROSS_COMPILE=aarch64-linux-gnu-   the flags are the ones of the target, not of this machine
 ===============================================================================
 
@@ -1664,12 +1700,23 @@ DEFINEs at compile-time: IT IS UP TO YOU NOT TO MIX LOGICAL INCOMPATIBLE DEFINIT
 -DNOEMAIL							// No Mbed TLS: no work email (the reports by e-mail)
 -DNOUPDATE							// No update, and so no RSA to check the signature of its .p7m
 									// (whoever installed it updates it: a package manager)
+-DUSE_OPENSSL						// *nix: the TLS of OpenSSL 3 or later (-lssl -lcrypto) and no Mbed TLS inside:
+									// as -openssl, always
+-DUSE_LIBSODIUM						// *nix: Franzen with libsodium (-lsodium) and no franzsodium inside: as
+									// -libsodium, always. No -wireguard
 -DBUILD_FEDORA						// The build of the Fedora package (and of whoever wants the same):
-									// NOAES + NOFRANZEN + NOEMAIL + NOUPDATE, and no SFTP even with -DSFTP.
+									// NOAES + NOUPDATE + USE_OPENSSL + USE_LIBSODIUM, and no SFTP even with -DSFTP.
 									// No cryptography of its own in the binary: the hashes stay (they encrypt
 									// nothing), and so do the archives in clear, the same as any other build.
-									// Banner: FEDORA. Each of the four can be used alone (NOAES, NOUPDATE...)
-									// Makefile: make BUILD_FEDORA=yes (or ENABLE_AES=no ENABLE_UPDATE=no...)
+									// Banner: FEDORA. Each one can be used alone. With -DNOEMAIL -DNOFRANZEN too:
+									// no OpenSSL and no libsodium either
+									// *** Since 66.8h it wants the headers of OpenSSL 3 (or later) and of libsodium to
+									// compile, and their libraries to link (before: nothing at all):
+									//   dnf install gcc-c++ make openssl-devel libsodium-devel
+									//   g++ -O3 -Dunix -DBUILD_FEDORA zpaqfranz.cpp -o zpaqfranz -pthread -ldl -lssl -lcrypto -lsodium
+									// (Debian, Ubuntu: libssl-dev libsodium-dev). As before, with nothing to install:
+									//   g++ -O3 -Dunix -DBUILD_FEDORA -DNOEMAIL -DNOFRANZEN zpaqfranz.cpp -o zpaqfranz -pthread -ldl
+									// Makefile: make FEDORA=yes (or OPENSSL=yes AES=no...)
 
 #ifdef ZPAQFULL ///NOSFTPSTART
 -DSFTP								// Enable SFTP support via curl (needs the library!)
@@ -3373,12 +3420,27 @@ private:
 
 } /* namespace postami */
 
-/* ==================== BEGIN MBEDTLS AMALGAMATION (mbedTLS v3.6.4, generated by tools/amalgamate.py) ==================== */
+#ifdef ZPAQOPENSSL
+extern bool flagopenssl; /* -openssl */
+#ifdef USE_OPENSSL
+#include <openssl/ssl.h>
+#include <openssl/err.h>
+#include <openssl/rand.h>
+#if OPENSSL_VERSION_NUMBER < 0x30000000L
+#error "USE_OPENSSL wants OpenSSL 3 or later"
+#endif
+#else
+#include <dlfcn.h>
+#endif
+#endif // ZPAQOPENSSL
+
+#ifndef USE_OPENSSL
+/* ==================== BEGIN MBEDTLS AMALGAMATION (mbedTLS v3.6.8, generated by tools/amalgamate.py) ==================== */
 /*
  * Mbed TLS - Copyright The Mbed TLS Contributors
  * SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-or-later
  *
- * Subset of https://github.com/Mbed-TLS/mbedtls v3.6.4 configured as a TLS 1.2
+ * Subset of https://github.com/Mbed-TLS/mbedtls v3.6.8 configured as a TLS 1.2
  * client (ECDHE-RSA/ECDHE-ECDSA, AES-GCM, ChaCha20-Poly1305, AES-CBC,
  * X25519/P-256/P-384, X.509 with RSA and ECDSA). Mechanically transformed:
  * comments, code disabled by the configuration and unused functions,
@@ -3392,7 +3454,7 @@ private:
 
 /* ---- include/mbedtls/build_info.h ---- */
 
-#define MBEDTLS_VERSION_STRING_FULL    "Mbed TLS 3.6.4"
+#define MBEDTLS_VERSION_STRING_FULL    "Mbed TLS 3.6.8"
 
 #if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
 #define MBEDTLS_ARCH_IS_ARM64
@@ -4458,6 +4520,10 @@ static inline mbedtls_ct_condition_t mbedtls_ct_bool_or(mbedtls_ct_condition_t x
 
 static inline mbedtls_ct_condition_t mbedtls_ct_bool_not(mbedtls_ct_condition_t x);
 
+static inline size_t mbedtls_ct_size_if(mbedtls_ct_condition_t condition,
+                                        size_t if1,
+                                        size_t if0);
+
 static inline unsigned mbedtls_ct_uint_if(mbedtls_ct_condition_t condition,
                                           unsigned if1,
                                           unsigned if0);
@@ -4501,6 +4567,17 @@ void mbedtls_ct_memcpy_offset(unsigned char *dest,
                               size_t offset_min,
                               size_t offset_max,
                               size_t len);
+#define MBEDTLS_CT_SPEC_RISKY_BOOL(value) \
+    mbedtls_ct_compiler_opaque(value)
+
+static inline uintptr_t mbedtls_ct_nullify_if_speculating(uintptr_t value,
+                                                          mbedtls_ct_uint_t cond);
+#define MBEDTLS_CT_NULLIFY_IF_SPECULATING(ptr, cond)    \
+    ((ptr) = (mbedtls_cipher_context_t *) mbedtls_ct_nullify_if_speculating((uintptr_t) (ptr), cond))
+#define MBEDTLS_CT_NULLIFY_IF_SPECULATING_EQ(ptr, lhs, rhs) \
+    MBEDTLS_CT_NULLIFY_IF_SPECULATING(ptr, mbedtls_ct_uint_eq(lhs, rhs))
+#define MBEDTLS_CT_NULLIFY_IF_SPECULATING_NE(ptr, lhs, rhs) \
+    MBEDTLS_CT_NULLIFY_IF_SPECULATING(ptr, mbedtls_ct_uint_ne(lhs, rhs))
 
 /* ---- library/constant_time_impl.h ---- */
 
@@ -4786,6 +4863,13 @@ static inline unsigned char mbedtls_ct_uchar_in_range_if(unsigned char low,
     return (unsigned char) (~(low_mask | high_mask)) & to;
 }
 
+static inline size_t mbedtls_ct_size_if(mbedtls_ct_condition_t condition,
+                                        size_t if1,
+                                        size_t if0)
+{
+    return (size_t) mbedtls_ct_if(condition, (mbedtls_ct_uint_t) if1, (mbedtls_ct_uint_t) if0);
+}
+
 static inline unsigned mbedtls_ct_uint_if(mbedtls_ct_condition_t condition,
                                           unsigned if1,
                                           unsigned if0)
@@ -4863,6 +4947,14 @@ static inline mbedtls_ct_condition_t mbedtls_ct_bool_or(mbedtls_ct_condition_t x
 static inline mbedtls_ct_condition_t mbedtls_ct_bool_not(mbedtls_ct_condition_t x)
 {
     return (mbedtls_ct_condition_t) (~x);
+}
+
+static inline uintptr_t mbedtls_ct_nullify_if_speculating(uintptr_t value,
+                                                          mbedtls_ct_uint_t cond)
+{
+    MBEDTLS_STATIC_ASSERT(sizeof(uintptr_t) <= sizeof(mbedtls_ct_condition_t),
+                          "mbedtls_ct_condition_t smaller than uintptr_t is not supported");
+    return value & mbedtls_ct_bool(cond);
 }
 
 #if defined(MBEDTLS_COMPILER_IS_GCC) && (__GNUC__ > 4)
@@ -5099,6 +5191,12 @@ static inline void mbedtls_ctr_increment_counter(uint8_t n[16])
     }
 }
 
+static void mbedtls_aes_key_block_speculation_of_no_hardware(
+    const unsigned char **pkey)
+{
+    (void) pkey;
+}
+
 MBEDTLS_MAYBE_UNUSED static unsigned char FSb[256];
 MBEDTLS_MAYBE_UNUSED static uint32_t FT0[256];
 MBEDTLS_MAYBE_UNUSED static uint32_t FT1[256];
@@ -5234,6 +5332,8 @@ int mbedtls_aes_setkey_enc(mbedtls_aes_context *ctx, const unsigned char *key,
     ctx->rk_offset = mbedtls_aes_rk_offset(ctx->buf);
     RK = ctx->buf + ctx->rk_offset;
 
+    mbedtls_aes_key_block_speculation_of_no_hardware(&key);
+
     for (unsigned int i = 0; i < (keybits >> 5); i++) {
         RK[i] = MBEDTLS_GET_UINT32_LE(key, i << 2);
     }
@@ -5303,10 +5403,11 @@ int mbedtls_aes_setkey_enc(mbedtls_aes_context *ctx, const unsigned char *key,
 int mbedtls_aes_setkey_dec(mbedtls_aes_context *ctx, const unsigned char *key,
                            unsigned int keybits)
 {
-    uint32_t *SK;
     int ret;
     mbedtls_aes_context cty;
     uint32_t *RK;
+    const unsigned char *SK_address;
+    const uint32_t *SK;
 
     mbedtls_aes_init(&cty);
 
@@ -5319,7 +5420,10 @@ int mbedtls_aes_setkey_dec(mbedtls_aes_context *ctx, const unsigned char *key,
 
     ctx->nr = cty.nr;
 
-    SK = cty.buf + cty.rk_offset + cty.nr * 4;
+    SK_address =
+        (const unsigned char *) (cty.buf + cty.rk_offset + cty.nr * 4);
+    mbedtls_aes_key_block_speculation_of_no_hardware(&SK_address);
+    SK = (const uint32_t *) SK_address;
 
     *RK++ = *SK++;
     *RK++ = *SK++;
@@ -6398,6 +6502,11 @@ mbedtls_mpi_uint mbedtls_mpi_core_add(mbedtls_mpi_uint *X,
                                       const mbedtls_mpi_uint *B,
                                       size_t limbs);
 
+mbedtls_mpi_uint mbedtls_mpi_core_add_if(mbedtls_mpi_uint *X,
+                                         const mbedtls_mpi_uint *A,
+                                         size_t limbs,
+                                         unsigned cond);
+
 mbedtls_mpi_uint mbedtls_mpi_core_sub(mbedtls_mpi_uint *X,
                                       const mbedtls_mpi_uint *A,
                                       const mbedtls_mpi_uint *B,
@@ -6477,6 +6586,14 @@ void mbedtls_mpi_core_from_mont_rep(mbedtls_mpi_uint *X,
                                     size_t AN_limbs,
                                     mbedtls_mpi_uint mm,
                                     mbedtls_mpi_uint *T);
+
+void mbedtls_mpi_core_gcd_modinv_odd(mbedtls_mpi_uint *G,
+                                     mbedtls_mpi_uint *I,
+                                     const mbedtls_mpi_uint *A,
+                                     size_t A_limbs,
+                                     const mbedtls_mpi_uint *N,
+                                     size_t N_limbs,
+                                     mbedtls_mpi_uint *T);
 
 /* ---- library/bn_mul.h ---- */
 
@@ -7574,6 +7691,27 @@ mbedtls_mpi_uint mbedtls_mpi_core_add(mbedtls_mpi_uint *X,
     return c;
 }
 
+mbedtls_mpi_uint mbedtls_mpi_core_add_if(mbedtls_mpi_uint *X,
+                                         const mbedtls_mpi_uint *A,
+                                         size_t limbs,
+                                         unsigned cond)
+{
+    mbedtls_mpi_uint c = 0;
+
+    mbedtls_ct_condition_t do_add = mbedtls_ct_bool(cond);
+
+    for (size_t i = 0; i < limbs; i++) {
+        mbedtls_mpi_uint add = mbedtls_ct_mpi_uint_if_else_0(do_add, A[i]);
+        mbedtls_mpi_uint t = c + X[i];
+        c = (t < X[i]);
+        t += add;
+        c += (t < add);
+        X[i] = t;
+    }
+
+    return c;
+}
+
 mbedtls_mpi_uint mbedtls_mpi_core_sub(mbedtls_mpi_uint *X,
                                       const mbedtls_mpi_uint *A,
                                       const mbedtls_mpi_uint *B,
@@ -8011,6 +8149,112 @@ void mbedtls_mpi_core_from_mont_rep(mbedtls_mpi_uint *X,
     mbedtls_mpi_core_montmul(X, A, &Rinv, 1, N, AN_limbs, mm, T);
 }
 
+static void mpi_core_sub_mod(mbedtls_mpi_uint *X,
+                             const mbedtls_mpi_uint *A,
+                             const mbedtls_mpi_uint *B,
+                             const mbedtls_mpi_uint *N,
+                             size_t limbs)
+{
+    mbedtls_mpi_uint c = mbedtls_mpi_core_sub(X, A, B, limbs);
+    (void) mbedtls_mpi_core_add_if(X, N, limbs, (unsigned) c);
+}
+
+MBEDTLS_STATIC_TESTABLE
+void mbedtls_mpi_core_div2_mod_odd(mbedtls_mpi_uint *X,
+                                   const mbedtls_mpi_uint *N,
+                                   size_t limbs)
+{
+
+    unsigned odd = (unsigned) X[0] & 1;
+    mbedtls_mpi_uint c = mbedtls_mpi_core_add_if(X, N, limbs, odd);
+    mbedtls_mpi_core_shift_r(X, limbs, 1);
+    X[limbs - 1] |= c << (biL - 1);
+}
+
+void mbedtls_mpi_core_gcd_modinv_odd(mbedtls_mpi_uint *G,
+                                     mbedtls_mpi_uint *I,
+                                     const mbedtls_mpi_uint *A,
+                                     size_t A_limbs,
+                                     const mbedtls_mpi_uint *N,
+                                     size_t N_limbs,
+                                     mbedtls_mpi_uint *T)
+{
+
+    mbedtls_mpi_uint *u = T + 0 * N_limbs;
+    mbedtls_mpi_uint *v = G;
+
+    mbedtls_mpi_uint *d = T + 1 * N_limbs;
+
+    mbedtls_mpi_uint *t1 = T + 2 * N_limbs;
+    mbedtls_mpi_uint *t2 = T + 3 * N_limbs;
+
+    mbedtls_mpi_uint *q = I;
+    mbedtls_mpi_uint *r = I != NULL ? T + 4 * N_limbs : NULL;
+
+    if (A_limbs > N_limbs) {
+
+        A_limbs = N_limbs;
+    }
+    memcpy(u, A, A_limbs * ciL);
+    memset((char *) u + A_limbs * ciL, 0, (N_limbs - A_limbs) * ciL);
+
+    if (v != N) {
+        memcpy(v, N, N_limbs * ciL);
+    }
+
+    if (I != NULL) {
+        memset(q, 0, N_limbs * ciL);
+
+        memset(r, 0, N_limbs * ciL);
+        r[0] = 1;
+    }
+
+    for (size_t i = 0; i < (A_limbs + N_limbs) * biL; i++) {
+
+        mbedtls_ct_condition_t u_odd = mbedtls_ct_bool(u[0] & 1);
+        mbedtls_ct_condition_t v_odd = mbedtls_ct_bool(v[0] & 1);
+
+        mbedtls_ct_condition_t u_odd_v_odd = mbedtls_ct_bool_and(u_odd, v_odd);
+        mbedtls_ct_condition_t v_even = mbedtls_ct_bool_not(v_odd);
+        mbedtls_ct_condition_t u_odd_v_even = mbedtls_ct_bool_and(u_odd, v_even);
+
+        (void) mbedtls_mpi_core_sub(d, v, u, N_limbs);
+
+        memcpy(t1, d, N_limbs * ciL);
+        mbedtls_mpi_core_cond_assign(t1, u, N_limbs, u_odd_v_odd);
+
+        memcpy(t2, u, N_limbs * ciL);
+        mbedtls_mpi_core_cond_assign(t2, v, N_limbs, u_odd_v_even);
+        mbedtls_mpi_core_cond_assign(t2, d, N_limbs, u_odd_v_odd);
+
+        mbedtls_mpi_core_shift_r(t2, N_limbs, 1);
+
+        memcpy(u, t1, N_limbs * ciL);
+        memcpy(v, t2, N_limbs * ciL);
+        mbedtls_ct_condition_t swap = mbedtls_mpi_core_lt_ct(v, u, N_limbs);
+        mbedtls_mpi_core_cond_swap(u, v, N_limbs, swap);
+
+        if (I != NULL) {
+
+            mpi_core_sub_mod(d, q, r, N, N_limbs);
+
+            memcpy(t1, d, N_limbs * ciL);
+            mbedtls_mpi_core_cond_assign(t1, r, N_limbs, u_odd_v_odd);
+
+            memcpy(t2, r, N_limbs * ciL);
+            mbedtls_mpi_core_cond_assign(t2, q, N_limbs, u_odd_v_even);
+            mbedtls_mpi_core_cond_assign(t2, d, N_limbs, u_odd_v_odd);
+
+            mbedtls_mpi_core_div2_mod_odd(t2, N, N_limbs);
+
+            memcpy(r, t1, N_limbs * ciL);
+            memcpy(q, t2, N_limbs * ciL);
+            mbedtls_mpi_core_cond_swap(r, q, N_limbs, swap);
+        }
+    }
+
+}
+
 #undef core_clz
 
 /* ======== library/bignum.c ======== */
@@ -8020,6 +8264,19 @@ void mbedtls_mpi_core_from_mont_rep(mbedtls_mpi_uint *X,
 int mbedtls_mpi_exp_mod_unsafe(mbedtls_mpi *X, const mbedtls_mpi *A,
                                const mbedtls_mpi *E, const mbedtls_mpi *N,
                                mbedtls_mpi *prec_RR);
+
+int mbedtls_mpi_gcd_modinv_odd(mbedtls_mpi *G,
+                               mbedtls_mpi *I,
+                               const mbedtls_mpi *A,
+                               const mbedtls_mpi *N);
+
+int mbedtls_mpi_inv_mod_odd(mbedtls_mpi *X,
+                            const mbedtls_mpi *A,
+                            const mbedtls_mpi *N);
+
+int mbedtls_mpi_inv_mod_even_in_range(mbedtls_mpi *X,
+                                      mbedtls_mpi const *A,
+                                      mbedtls_mpi const *N);
 
 #include <limits.h>
 #include <string.h>
@@ -8284,10 +8541,6 @@ cleanup:
     return ret;
 }
 
-size_t mbedtls_mpi_lsb(const mbedtls_mpi *X)
-{
-    size_t i;
-
 #if defined(__has_builtin)
 #if (MBEDTLS_MPI_UINT_MAX == UINT_MAX) && __has_builtin(__builtin_ctz)
     #define mbedtls_mpi_uint_ctz __builtin_ctz
@@ -8298,22 +8551,31 @@ size_t mbedtls_mpi_lsb(const mbedtls_mpi *X)
 #endif
 #endif
 
-#if defined(mbedtls_mpi_uint_ctz)
+#if !defined(mbedtls_mpi_uint_ctz)
+static size_t mbedtls_mpi_uint_ctz(mbedtls_mpi_uint x)
+{
+    size_t count = 0;
+    mbedtls_ct_condition_t done = MBEDTLS_CT_FALSE;
+
+    for (size_t i = 0; i < biL; i++) {
+        mbedtls_ct_condition_t non_zero = mbedtls_ct_bool((x >> i) & 1);
+        done = mbedtls_ct_bool_or(done, non_zero);
+        count = mbedtls_ct_size_if(done, count, i + 1);
+    }
+
+    return count;
+}
+#endif
+
+size_t mbedtls_mpi_lsb(const mbedtls_mpi *X)
+{
+    size_t i;
+
     for (i = 0; i < X->n; i++) {
         if (X->p[i] != 0) {
             return i * biL + mbedtls_mpi_uint_ctz(X->p[i]);
         }
     }
-#else
-    size_t count = 0;
-    for (i = 0; i < X->n; i++) {
-        for (size_t j = 0; j < biL; j++, count++) {
-            if (((X->p[i] >> j) & 1) != 0) {
-                return count;
-            }
-        }
-    }
-#endif
 
     return 0;
 }
@@ -9039,48 +9301,109 @@ int mbedtls_mpi_exp_mod_unsafe(mbedtls_mpi *X, const mbedtls_mpi *A,
     return mbedtls_mpi_exp_mod_optionally_safe(X, A, E, MBEDTLS_MPI_IS_PUBLIC, N, prec_RR);
 }
 
+int mbedtls_mpi_gcd_modinv_odd(mbedtls_mpi *G,
+                               mbedtls_mpi *I,
+                               const mbedtls_mpi *A,
+                               const mbedtls_mpi *N)
+{
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    mbedtls_mpi local_g;
+    mbedtls_mpi_uint *T = NULL;
+    const size_t T_factor = I != NULL ? 5 : 4;
+    const mbedtls_mpi_uint zero = 0;
+    mbedtls_mpi_uint *Ip;
+    const mbedtls_mpi_uint *Ap;
+    size_t An;
+
+    if (mbedtls_mpi_cmp_int(A, 0) < 0 ||
+        mbedtls_mpi_cmp_mpi(A, N) > 0 ||
+        mbedtls_mpi_get_bit(N, 0) != 1 ||
+        (I != NULL && mbedtls_mpi_cmp_int(N, 1) == 0)) {
+        return MBEDTLS_ERR_MPI_BAD_INPUT_DATA;
+    }
+
+    if (A == N || (I != NULL && (I == N || G == N))) {
+        return MBEDTLS_ERR_MPI_BAD_INPUT_DATA;
+    }
+
+    mbedtls_mpi_init(&local_g);
+
+    if (G == NULL) {
+        G = &local_g;
+    }
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_grow(G, N->n));
+    if (I != NULL) {
+        MBEDTLS_MPI_CHK(mbedtls_mpi_grow(I, N->n));
+    }
+
+    T = (mbedtls_mpi_uint *) mbedtls_calloc(sizeof(mbedtls_mpi_uint) * N->n, T_factor);
+    if (T == NULL) {
+        ret = MBEDTLS_ERR_MPI_ALLOC_FAILED;
+        goto cleanup;
+    }
+
+    Ip = I != NULL ? I->p : NULL;
+
+    Ap = A->p != NULL ? A->p : &zero;
+    An = A->n >= N->n ? N->n : A->p != NULL ? A->n : 1;
+    mbedtls_mpi_core_gcd_modinv_odd(G->p, Ip, Ap, An, N->p, N->n, T);
+
+    G->s = 1;
+    if (I != NULL) {
+        I->s = 1;
+    }
+
+    if (G->n > N->n) {
+        memset(G->p + N->n, 0, ciL * (G->n - N->n));
+    }
+    if (I != NULL && I->n > N->n) {
+        memset(I->p + N->n, 0, ciL * (I->n - N->n));
+    }
+
+cleanup:
+    mbedtls_mpi_free(&local_g);
+    mbedtls_free(T);
+    return ret;
+}
+
 int mbedtls_mpi_gcd(mbedtls_mpi *G, const mbedtls_mpi *A, const mbedtls_mpi *B)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
-    size_t lz, lzt;
     mbedtls_mpi TA, TB;
+    size_t za, zb, zg;
+    mbedtls_ct_condition_t swap;
 
     mbedtls_mpi_init(&TA); mbedtls_mpi_init(&TB);
 
     MBEDTLS_MPI_CHK(mbedtls_mpi_copy(&TA, A));
     MBEDTLS_MPI_CHK(mbedtls_mpi_copy(&TB, B));
+    TA.s = TB.s = 1;
 
-    lz = mbedtls_mpi_lsb(&TA);
-    lzt = mbedtls_mpi_lsb(&TB);
+    MBEDTLS_MPI_CHK(mbedtls_mpi_grow(&TA, TB.n != 0 ? TB.n : 1));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_grow(&TB, TA.n));
 
-    if (lzt == 0 && mbedtls_mpi_get_bit(&TB, 0) == 0) {
-        ret = mbedtls_mpi_copy(G, A);
+    if (mbedtls_mpi_core_check_zero_ct(TA.p, TA.n) == MBEDTLS_CT_FALSE) {
+        MBEDTLS_MPI_CHK(mbedtls_mpi_copy(G, &TB));
+        goto cleanup;
+    }
+    if (mbedtls_mpi_core_check_zero_ct(TB.p, TB.n) == MBEDTLS_CT_FALSE) {
+        MBEDTLS_MPI_CHK(mbedtls_mpi_copy(G, &TA));
         goto cleanup;
     }
 
-    if (lzt < lz) {
-        lz = lzt;
-    }
+    za = mbedtls_mpi_lsb(&TA);
+    zb = mbedtls_mpi_lsb(&TB);
+    MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&TA, za));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&TB, zb));
 
-    TA.s = TB.s = 1;
+    swap = mbedtls_mpi_core_lt_ct(TB.p, TA.p, TA.n);
+    mbedtls_mpi_core_cond_swap(TA.p, TB.p, TA.n, swap);
 
-    while (mbedtls_mpi_cmp_int(&TA, 0) != 0) {
+    MBEDTLS_MPI_CHK(mbedtls_mpi_gcd_modinv_odd(G, NULL, &TA, &TB));
 
-        MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&TA, mbedtls_mpi_lsb(&TA)));
-        MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&TB, mbedtls_mpi_lsb(&TB)));
-
-        if (mbedtls_mpi_cmp_mpi(&TA, &TB) >= 0) {
-            MBEDTLS_MPI_CHK(mbedtls_mpi_sub_abs(&TA, &TA, &TB));
-            MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&TA, 1));
-        } else {
-            MBEDTLS_MPI_CHK(mbedtls_mpi_sub_abs(&TB, &TB, &TA));
-            MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&TB, 1));
-        }
-
-    }
-
-    MBEDTLS_MPI_CHK(mbedtls_mpi_shift_l(&TB, lz));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_copy(G, &TB));
+    zg = za > zb ? zb : za;
+    MBEDTLS_MPI_CHK(mbedtls_mpi_shift_l(G, zg));
 
 cleanup:
 
@@ -9128,89 +9451,105 @@ int mbedtls_mpi_random(mbedtls_mpi *X,
     return mbedtls_mpi_core_random(X->p, min, N->p, X->n, f_rng, p_rng);
 }
 
-int mbedtls_mpi_inv_mod(mbedtls_mpi *X, const mbedtls_mpi *A, const mbedtls_mpi *N)
+int mbedtls_mpi_inv_mod_odd(mbedtls_mpi *X,
+                            const mbedtls_mpi *A,
+                            const mbedtls_mpi *N)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
-    mbedtls_mpi G, TA, TU, U1, U2, TB, TV, V1, V2;
+    mbedtls_mpi T, G;
 
-    if (mbedtls_mpi_cmp_int(N, 1) <= 0) {
-        return MBEDTLS_ERR_MPI_BAD_INPUT_DATA;
-    }
+    mbedtls_mpi_init(&T);
+    mbedtls_mpi_init(&G);
 
-    mbedtls_mpi_init(&TA); mbedtls_mpi_init(&TU); mbedtls_mpi_init(&U1); mbedtls_mpi_init(&U2);
-    mbedtls_mpi_init(&G); mbedtls_mpi_init(&TB); mbedtls_mpi_init(&TV);
-    mbedtls_mpi_init(&V1); mbedtls_mpi_init(&V2);
-
-    MBEDTLS_MPI_CHK(mbedtls_mpi_gcd(&G, A, N));
-
+    MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(&T, A, N));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_gcd_modinv_odd(&G, &T, &T, N));
     if (mbedtls_mpi_cmp_int(&G, 1) != 0) {
         ret = MBEDTLS_ERR_MPI_NOT_ACCEPTABLE;
         goto cleanup;
     }
 
-    MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(&TA, A, N));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_copy(&TU, &TA));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_copy(&TB, N));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_copy(&TV, N));
-
-    MBEDTLS_MPI_CHK(mbedtls_mpi_lset(&U1, 1));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_lset(&U2, 0));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_lset(&V1, 0));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_lset(&V2, 1));
-
-    do {
-        while ((TU.p[0] & 1) == 0) {
-            MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&TU, 1));
-
-            if ((U1.p[0] & 1) != 0 || (U2.p[0] & 1) != 0) {
-                MBEDTLS_MPI_CHK(mbedtls_mpi_add_mpi(&U1, &U1, &TB));
-                MBEDTLS_MPI_CHK(mbedtls_mpi_sub_mpi(&U2, &U2, &TA));
-            }
-
-            MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&U1, 1));
-            MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&U2, 1));
-        }
-
-        while ((TV.p[0] & 1) == 0) {
-            MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&TV, 1));
-
-            if ((V1.p[0] & 1) != 0 || (V2.p[0] & 1) != 0) {
-                MBEDTLS_MPI_CHK(mbedtls_mpi_add_mpi(&V1, &V1, &TB));
-                MBEDTLS_MPI_CHK(mbedtls_mpi_sub_mpi(&V2, &V2, &TA));
-            }
-
-            MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&V1, 1));
-            MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&V2, 1));
-        }
-
-        if (mbedtls_mpi_cmp_mpi(&TU, &TV) >= 0) {
-            MBEDTLS_MPI_CHK(mbedtls_mpi_sub_mpi(&TU, &TU, &TV));
-            MBEDTLS_MPI_CHK(mbedtls_mpi_sub_mpi(&U1, &U1, &V1));
-            MBEDTLS_MPI_CHK(mbedtls_mpi_sub_mpi(&U2, &U2, &V2));
-        } else {
-            MBEDTLS_MPI_CHK(mbedtls_mpi_sub_mpi(&TV, &TV, &TU));
-            MBEDTLS_MPI_CHK(mbedtls_mpi_sub_mpi(&V1, &V1, &U1));
-            MBEDTLS_MPI_CHK(mbedtls_mpi_sub_mpi(&V2, &V2, &U2));
-        }
-    } while (mbedtls_mpi_cmp_int(&TU, 0) != 0);
-
-    while (mbedtls_mpi_cmp_int(&V1, 0) < 0) {
-        MBEDTLS_MPI_CHK(mbedtls_mpi_add_mpi(&V1, &V1, N));
-    }
-
-    while (mbedtls_mpi_cmp_mpi(&V1, N) >= 0) {
-        MBEDTLS_MPI_CHK(mbedtls_mpi_sub_mpi(&V1, &V1, N));
-    }
-
-    MBEDTLS_MPI_CHK(mbedtls_mpi_copy(X, &V1));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_copy(X, &T));
 
 cleanup:
-
-    mbedtls_mpi_free(&TA); mbedtls_mpi_free(&TU); mbedtls_mpi_free(&U1); mbedtls_mpi_free(&U2);
-    mbedtls_mpi_free(&G); mbedtls_mpi_free(&TB); mbedtls_mpi_free(&TV);
-    mbedtls_mpi_free(&V1); mbedtls_mpi_free(&V2);
+    mbedtls_mpi_free(&T);
+    mbedtls_mpi_free(&G);
 
     return ret;
+}
+
+int mbedtls_mpi_inv_mod_even_in_range(mbedtls_mpi *X,
+                                      mbedtls_mpi const *A,
+                                      mbedtls_mpi const *N)
+{
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    mbedtls_mpi I, G;
+
+    mbedtls_mpi_init(&I);
+    mbedtls_mpi_init(&G);
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(&I, N, A));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_gcd_modinv_odd(&G, &I, &I, A));
+    if (mbedtls_mpi_cmp_int(&G, 1) != 0) {
+        ret = MBEDTLS_ERR_MPI_NOT_ACCEPTABLE;
+        goto cleanup;
+    }
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(&I, &I, N));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_sub_int(&I, &I, 1));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_div_mpi(&G, NULL, &I, A));
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_sub_mpi(X, N, &G));
+
+cleanup:
+    mbedtls_mpi_free(&I);
+    mbedtls_mpi_free(&G);
+    return ret;
+}
+
+static int mbedtls_mpi_inv_mod_even(mbedtls_mpi *X,
+                                    mbedtls_mpi const *A,
+                                    mbedtls_mpi const *N)
+{
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    mbedtls_mpi AA;
+    int cmp;
+
+    mbedtls_mpi_init(&AA);
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(&AA, A, N));
+
+    cmp = mbedtls_mpi_cmp_int(&AA, 1);
+    if (cmp < 0) {
+        ret = MBEDTLS_ERR_MPI_NOT_ACCEPTABLE;
+        goto cleanup;
+    }
+    if (cmp == 0) {
+        MBEDTLS_MPI_CHK(mbedtls_mpi_lset(X, 1));
+        goto cleanup;
+    }
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_inv_mod_even_in_range(X, &AA, N));
+
+cleanup:
+    mbedtls_mpi_free(&AA);
+    return ret;
+}
+
+int mbedtls_mpi_inv_mod(mbedtls_mpi *X, const mbedtls_mpi *A, const mbedtls_mpi *N)
+{
+    if (mbedtls_mpi_cmp_int(N, 1) <= 0) {
+        return MBEDTLS_ERR_MPI_BAD_INPUT_DATA;
+    }
+
+    if (mbedtls_mpi_get_bit(N, 0) == 1) {
+        return mbedtls_mpi_inv_mod_odd(X, A, N);
+    }
+
+    if (mbedtls_mpi_get_bit(A, 0) == 1) {
+        return mbedtls_mpi_inv_mod_even(X, A, N);
+    }
+
+    return MBEDTLS_ERR_MPI_NOT_ACCEPTABLE;
 }
 
 #undef TO_SIGN
@@ -9249,6 +9588,9 @@ int mbedtls_chacha20_update(mbedtls_chacha20_context *ctx,
                             const unsigned char *input,
                             unsigned char *output);
 
+int mbedtls_chacha20_check_counter_wrap(const mbedtls_chacha20_context *ctx,
+                                        size_t size);
+
 #include <stddef.h>
 #include <string.h>
 
@@ -9258,6 +9600,8 @@ int mbedtls_chacha20_update(mbedtls_chacha20_context *ctx,
 #define CHACHA20_CTR_INDEX (12U)
 
 #define CHACHA20_BLOCK_SIZE_BYTES (4U * 16U)
+#define CHACHA20_MAX_BLOCKS UINT32_MAX
+#define CHACHA20_COUNTER_EXHAUSTED (CHACHA20_BLOCK_SIZE_BYTES + 1U)
 
 static inline void chacha20_quarter_round(uint32_t state[16],
                                           size_t a,
@@ -9377,7 +9721,7 @@ int mbedtls_chacha20_starts(mbedtls_chacha20_context *ctx,
                             uint32_t counter)
 {
 
-    ctx->state[12] = counter;
+    ctx->state[CHACHA20_CTR_INDEX] = counter;
 
     ctx->state[13] = MBEDTLS_GET_UINT32_LE(nonce, 0);
     ctx->state[14] = MBEDTLS_GET_UINT32_LE(nonce, 4);
@@ -9390,12 +9734,63 @@ int mbedtls_chacha20_starts(mbedtls_chacha20_context *ctx,
     return 0;
 }
 
+int mbedtls_chacha20_check_counter_wrap(const mbedtls_chacha20_context *ctx,
+                                        size_t size)
+{
+    size_t available_keystream = 0;
+    uint64_t needed_blocks = 0;
+
+    if (ctx->keystream_bytes_used >= CHACHA20_COUNTER_EXHAUSTED) {
+        return size == 0U ? 0 : MBEDTLS_ERR_CHACHA20_BAD_INPUT_DATA;
+    }
+
+#if SIZE_MAX >= UINT64_MAX
+    if (size > UINT64_MAX / 2) {
+        return MBEDTLS_ERR_CHACHA20_BAD_INPUT_DATA;
+    }
+#endif
+
+    if (ctx->keystream_bytes_used < CHACHA20_BLOCK_SIZE_BYTES) {
+        available_keystream =
+            CHACHA20_BLOCK_SIZE_BYTES - ctx->keystream_bytes_used;
+
+        if (size <= available_keystream) {
+            return 0;
+        }
+
+        if (ctx->state[CHACHA20_CTR_INDEX] == 0U) {
+            return MBEDTLS_ERR_CHACHA20_BAD_INPUT_DATA;
+        }
+
+        size -= available_keystream;
+    }
+
+    needed_blocks = (size / CHACHA20_BLOCK_SIZE_BYTES);
+
+    if (size % CHACHA20_BLOCK_SIZE_BYTES != 0U) {
+        needed_blocks++;
+    }
+
+    if (needed_blocks >
+        (uint64_t) CHACHA20_MAX_BLOCKS + 1U - ctx->state[CHACHA20_CTR_INDEX]) {
+        return MBEDTLS_ERR_CHACHA20_BAD_INPUT_DATA;
+    }
+
+    return 0;
+}
+
 int mbedtls_chacha20_update(mbedtls_chacha20_context *ctx,
                             size_t size,
                             const unsigned char *input,
                             unsigned char *output)
 {
     size_t offset = 0U;
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+
+    ret = mbedtls_chacha20_check_counter_wrap(ctx, size);
+    if (ret != 0) {
+        return ret;
+    }
 
     while (size > 0U && ctx->keystream_bytes_used < CHACHA20_BLOCK_SIZE_BYTES) {
         output[offset] = input[offset]
@@ -9404,6 +9799,11 @@ int mbedtls_chacha20_update(mbedtls_chacha20_context *ctx,
         ctx->keystream_bytes_used++;
         offset++;
         size--;
+
+        if (ctx->keystream_bytes_used == CHACHA20_BLOCK_SIZE_BYTES &&
+            ctx->state[CHACHA20_CTR_INDEX] == 0U) {
+            ctx->keystream_bytes_used = CHACHA20_COUNTER_EXHAUSTED;
+        }
     }
 
     while (size >= CHACHA20_BLOCK_SIZE_BYTES) {
@@ -9415,6 +9815,10 @@ int mbedtls_chacha20_update(mbedtls_chacha20_context *ctx,
 
         offset += CHACHA20_BLOCK_SIZE_BYTES;
         size   -= CHACHA20_BLOCK_SIZE_BYTES;
+
+        if (ctx->state[CHACHA20_CTR_INDEX] == 0U) {
+            ctx->keystream_bytes_used = CHACHA20_COUNTER_EXHAUSTED;
+        }
     }
 
     if (size > 0U) {
@@ -9932,6 +10336,11 @@ int mbedtls_chachapoly_update(mbedtls_chachapoly_context *ctx,
         return MBEDTLS_ERR_CHACHAPOLY_BAD_STATE;
     }
 
+    ret = mbedtls_chacha20_check_counter_wrap(&ctx->chacha20_ctx, len);
+    if (ret != 0) {
+        return ret;
+    }
+
     if (ctx->state == CHACHAPOLY_STATE_AAD) {
         ctx->state = CHACHAPOLY_STATE_CIPHERTEXT;
 
@@ -10277,8 +10686,12 @@ typedef struct mbedtls_cipher_context_t {
 
     mbedtls_operation_t operation;
 
-    void(*add_padding)(unsigned char *output, size_t olen, size_t data_len);
-    int(*get_padding)(unsigned char *input, size_t ilen, size_t *data_len);
+    void(*add_padding)(unsigned char *output, size_t olen,
+                                        size_t data_len);
+
+    int(*get_padding)(unsigned char *input, size_t ilen,
+                                       size_t *data_len,
+                                       size_t *invalid_padding);
 
     unsigned char unprocessed_data[MBEDTLS_MAX_BLOCK_LENGTH];
 
@@ -10401,6 +10814,10 @@ int mbedtls_cipher_update(mbedtls_cipher_context_t *ctx,
 
 int mbedtls_cipher_finish(mbedtls_cipher_context_t *ctx,
                           unsigned char *output, size_t *olen);
+
+int mbedtls_cipher_finish_padded(mbedtls_cipher_context_t *ctx,
+                                 unsigned char *output, size_t *olen,
+                                 size_t *invalid_padding);
 
 int mbedtls_cipher_crypt(mbedtls_cipher_context_t *ctx,
                          const unsigned char *iv, size_t iv_len,
@@ -11029,7 +11446,11 @@ int mbedtls_cipher_set_iv(mbedtls_cipher_context_t *ctx,
         }
     }
 
-    if (((mbedtls_cipher_type_t) ctx->cipher_info->type) == MBEDTLS_CIPHER_CHACHA20) {
+    if (MBEDTLS_CT_SPEC_RISKY_BOOL(ctx->cipher_info->type ==
+                                   MBEDTLS_CIPHER_CHACHA20)) {
+        MBEDTLS_CT_NULLIFY_IF_SPECULATING_EQ(ctx,
+                                             ctx->cipher_info->type,
+                                             MBEDTLS_CIPHER_CHACHA20);
 
         if (iv_len != 12) {
             return MBEDTLS_ERR_CIPHER_BAD_INPUT_DATA;
@@ -11046,7 +11467,11 @@ int mbedtls_cipher_set_iv(mbedtls_cipher_context_t *ctx,
         return MBEDTLS_ERR_CIPHER_BAD_INPUT_DATA;
     }
 
-    if (MBEDTLS_MODE_GCM == ((mbedtls_cipher_mode_t) ctx->cipher_info->mode)) {
+    if (MBEDTLS_CT_SPEC_RISKY_BOOL(MBEDTLS_MODE_GCM ==
+                                   ctx->cipher_info->mode)) {
+        MBEDTLS_CT_NULLIFY_IF_SPECULATING_EQ(ctx,
+                                             MBEDTLS_MODE_GCM,
+                                             ctx->cipher_info->mode);
         return mbedtls_gcm_starts((mbedtls_gcm_context *) ctx->cipher_ctx,
                                   ctx->operation,
                                   iv, iv_len);
@@ -11103,17 +11528,28 @@ int mbedtls_cipher_update(mbedtls_cipher_context_t *ctx, const unsigned char *in
         return 0;
     }
 
-    if (((mbedtls_cipher_mode_t) ctx->cipher_info->mode) == MBEDTLS_MODE_GCM) {
+    if (MBEDTLS_CT_SPEC_RISKY_BOOL(MBEDTLS_MODE_GCM ==
+                                   ctx->cipher_info->mode)) {
+        MBEDTLS_CT_NULLIFY_IF_SPECULATING_EQ(ctx,
+                                             MBEDTLS_MODE_GCM,
+                                             ctx->cipher_info->mode);
         return mbedtls_gcm_update((mbedtls_gcm_context *) ctx->cipher_ctx,
                                   input, ilen,
                                   output, ilen, olen);
     }
 
-    if (((mbedtls_cipher_type_t) ctx->cipher_info->type) == MBEDTLS_CIPHER_CHACHA20_POLY1305) {
+    if (MBEDTLS_CT_SPEC_RISKY_BOOL(MBEDTLS_CIPHER_CHACHA20_POLY1305 ==
+                                   ctx->cipher_info->type)) {
+        MBEDTLS_CT_NULLIFY_IF_SPECULATING_EQ(ctx,
+                                             MBEDTLS_CIPHER_CHACHA20_POLY1305,
+                                             ctx->cipher_info->type);
         *olen = ilen;
         return mbedtls_chachapoly_update((mbedtls_chachapoly_context *) ctx->cipher_ctx,
                                          ilen, input, output);
     }
+    MBEDTLS_CT_NULLIFY_IF_SPECULATING_NE(ctx,
+                                         MBEDTLS_CIPHER_CHACHA20_POLY1305,
+                                         ctx->cipher_info->type);
 
     if (input == output &&
         (ctx->unprocessed_len != 0 || ilen % block_size)) {
@@ -11206,25 +11642,27 @@ int mbedtls_cipher_update(mbedtls_cipher_context_t *ctx, const unsigned char *in
 }
 
 static int get_no_padding(unsigned char *input, size_t input_len,
-                          size_t *data_len)
+                          size_t *data_len, size_t *invalid_padding)
 {
     if (NULL == input || NULL == data_len) {
         return MBEDTLS_ERR_CIPHER_BAD_INPUT_DATA;
     }
 
     *data_len = input_len;
-
+    *invalid_padding = 0;
     return 0;
 }
 
-int mbedtls_cipher_finish(mbedtls_cipher_context_t *ctx,
-                          unsigned char *output, size_t *olen)
+int mbedtls_cipher_finish_padded(mbedtls_cipher_context_t *ctx,
+                                 unsigned char *output, size_t *olen,
+                                 size_t *invalid_padding)
 {
     if (ctx->cipher_info == NULL) {
         return MBEDTLS_ERR_CIPHER_BAD_INPUT_DATA;
     }
 
     *olen = 0;
+    *invalid_padding = 0;
 
     if (MBEDTLS_MODE_CBC == ((mbedtls_cipher_mode_t) ctx->cipher_info->mode)) {
         if (ctx->get_padding == NULL) {
@@ -11291,7 +11729,7 @@ int mbedtls_cipher_finish(mbedtls_cipher_context_t *ctx,
 
         if (MBEDTLS_DECRYPT == ctx->operation) {
             return ctx->get_padding(output, mbedtls_cipher_get_block_size(ctx),
-                                    olen);
+                                    olen, invalid_padding);
         }
 
         *olen = mbedtls_cipher_get_block_size(ctx);
@@ -11299,6 +11737,19 @@ int mbedtls_cipher_finish(mbedtls_cipher_context_t *ctx,
     }
 
     return MBEDTLS_ERR_CIPHER_FEATURE_UNAVAILABLE;
+}
+
+int mbedtls_cipher_finish(mbedtls_cipher_context_t *ctx,
+                          unsigned char *output, size_t *olen)
+{
+    size_t invalid_padding = 0;
+    int ret = mbedtls_cipher_finish_padded(ctx, output, olen,
+                                           &invalid_padding);
+    if (ret == 0) {
+        ret = mbedtls_ct_error_if_else_0(invalid_padding,
+                                         MBEDTLS_ERR_CIPHER_INVALID_PADDING);
+    }
+    return ret;
 }
 
 int mbedtls_cipher_set_padding_mode(mbedtls_cipher_context_t *ctx,
@@ -11343,14 +11794,17 @@ int mbedtls_cipher_crypt(mbedtls_cipher_context_t *ctx,
         return ret;
     }
 
-    if ((ret = mbedtls_cipher_finish(ctx, output + *olen,
-                                     &finish_olen)) != 0) {
+    size_t invalid_padding = 0;
+    if ((ret = mbedtls_cipher_finish_padded(ctx, output + *olen,
+                                            &finish_olen,
+                                            &invalid_padding)) != 0) {
         return ret;
     }
-
     *olen += finish_olen;
 
-    return 0;
+    ret = mbedtls_ct_error_if_else_0(invalid_padding,
+                                     MBEDTLS_ERR_CIPHER_INVALID_PADDING);
+    return ret;
 }
 
 static int mbedtls_cipher_aead_encrypt(mbedtls_cipher_context_t *ctx,
@@ -11882,7 +12336,7 @@ static int mbedtls_ctr_drbg_reseed_internal(mbedtls_ctr_drbg_context *ctx,
     if ((ret = ctr_drbg_update_internal(ctx, seed)) != 0) {
         goto exit;
     }
-    ctx->reseed_counter = 1;
+    ctx->reseed_counter = 0;
 
 exit:
     mbedtls_platform_zeroize(seed, sizeof(seed));
@@ -11962,7 +12416,7 @@ int mbedtls_ctr_drbg_random_with_add(void *p_rng,
 
     memset(locals.add_input, 0, MBEDTLS_CTR_DRBG_SEEDLEN);
 
-    if (ctx->reseed_counter > ctx->reseed_interval ||
+    if (ctx->reseed_counter >= ctx->reseed_interval ||
         ctx->prediction_resistance) {
         if ((ret = mbedtls_ctr_drbg_reseed(ctx, additional, add_len)) != 0) {
             return ret;
@@ -12074,7 +12528,14 @@ int mbedtls_platform_entropy_poll(void *data, unsigned char *output, size_t len,
 }
 #else
 
-#if ((defined(__linux__) && defined(__GLIBC__)) || defined(__midipix__))
+#if defined(__linux__) && defined(__has_include)
+#if __has_include(<sys/syscall.h>)
+#define MBEDTLS_PLATFORM_HAS_SYS_SYSCALL_H
+#endif
+#endif
+
+#if defined(MBEDTLS_PLATFORM_HAS_SYS_SYSCALL_H) || \
+    (defined(__linux__) && defined(__GLIBC__)) || defined(__midipix__)
 #include <unistd.h>
 #include <sys/syscall.h>
 #if defined(SYS_getrandom)
@@ -12093,6 +12554,8 @@ static int getrandom_wrapper(void *buf, size_t buflen, unsigned int flags)
 }
 #endif
 #endif
+
+#undef MBEDTLS_PLATFORM_HAS_SYS_SYSCALL_H
 
 #if defined(__FreeBSD__) || defined(__DragonFly__)
 #include <sys/param.h>
@@ -12138,6 +12601,10 @@ static int sysctl_arnd_wrapper(unsigned char *buf, size_t buflen)
 
 #include <stdio.h>
 
+/* upstream: /dev/random, which can block for minutes on an old kernel (a NAS). As in 3.6.4 */
+#define MBEDTLS_PLATFORM_DEV_RANDOM "/dev/urandom"
+const char *mbedtls_platform_dev_random = MBEDTLS_PLATFORM_DEV_RANDOM;
+
 int mbedtls_platform_entropy_poll(void *data,
                                   unsigned char *output, size_t len, size_t *olen)
 {
@@ -12171,7 +12638,7 @@ int mbedtls_platform_entropy_poll(void *data,
 
     *olen = 0;
 
-    file = fopen("/dev/urandom", "rb");
+    file = fopen(mbedtls_platform_dev_random, "rb");
     if (file == NULL) {
         return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
     }
@@ -12424,6 +12891,13 @@ exit:
 
 #define MBEDTLS_GCM_ACC_SMALLTABLE  0
 
+static void mbedtls_gcm_block_speculation_of_no_hardware(
+    mbedtls_gcm_context **pctx)
+{
+    (void) pctx;
+
+}
+
 void mbedtls_gcm_init(mbedtls_gcm_context *ctx)
 {
     memset(ctx, 0, sizeof(mbedtls_gcm_context));
@@ -12466,6 +12940,7 @@ static int gcm_gen_table(mbedtls_gcm_context *ctx)
     switch (ctx->acceleration) {
 
         default:
+            mbedtls_gcm_block_speculation_of_no_hardware(&ctx);
 
             ctx->H[0][0] = 0;
             ctx->H[0][1] = 0;
@@ -12587,6 +13062,7 @@ static void gcm_mult(mbedtls_gcm_context *ctx, const unsigned char x[16],
     switch (ctx->acceleration) {
 
         case MBEDTLS_GCM_ACC_SMALLTABLE:
+            mbedtls_gcm_block_speculation_of_no_hardware(&ctx);
             gcm_mult_smalltable(output, x, ctx->H);
             break;
     }
@@ -15257,6 +15733,10 @@ int mbedtls_sha1_update(mbedtls_sha1_context *ctx,
         ctx->total[1]++;
     }
 
+#if SIZE_MAX > 0xFFFFFFFF
+    ctx->total[1] += (uint32_t) (ilen >> 32);
+#endif
+
     if (left && ilen >= fill) {
         memcpy((void *) (ctx->buffer + left), input, fill);
 
@@ -15844,6 +16324,10 @@ int mbedtls_sha256_update(mbedtls_sha256_context *ctx,
     if (ctx->total[0] < (uint32_t) ilen) {
         ctx->total[1]++;
     }
+
+#if SIZE_MAX > 0xFFFFFFFF
+    ctx->total[1] += (uint32_t) (ilen >> 32);
+#endif
 
     if (left && ilen >= fill) {
         memcpy((void *) (ctx->buffer + left), input, fill);
@@ -17212,11 +17696,10 @@ static inline void ecp_mpi_load(mbedtls_mpi *X, const mbedtls_mpi_uint *p, size_
     X->p = (mbedtls_mpi_uint *) p;
 }
 
+
 static inline void ecp_mpi_set1(mbedtls_mpi *X)
 {
-    X->s = 1;
-    X->n = 1;
-    X->p = (mbedtls_mpi_uint *) mpi_one;
+    ecp_mpi_load(X, mpi_one, sizeof(mbedtls_mpi_uint));
 }
 
 static int ecp_group_load(mbedtls_ecp_group *grp,
@@ -17252,11 +17735,17 @@ static int ecp_group_load(mbedtls_ecp_group *grp,
 }
 
 static int ecp_mod_p256(mbedtls_mpi *);
+MBEDTLS_STATIC_TESTABLE
+int mbedtls_ecp_mod_p256_raw(mbedtls_mpi_uint *X, size_t X_limbs);
 static int ecp_mod_p384(mbedtls_mpi *);
+MBEDTLS_STATIC_TESTABLE
+int mbedtls_ecp_mod_p384_raw(mbedtls_mpi_uint *X, size_t X_limbs);
 
 #define NIST_MODP(P)      grp->modp = ecp_mod_ ## P;
 
 static int ecp_mod_p255(mbedtls_mpi *);
+MBEDTLS_STATIC_TESTABLE
+int mbedtls_ecp_mod_p255_raw(mbedtls_mpi_uint *X, size_t X_limbs);
 
 #define LOAD_GROUP(G)     ecp_group_load(grp,            \
                                          G ## _p,  sizeof(G ## _p),   \
@@ -17269,31 +17758,38 @@ static int ecp_mod_p255(mbedtls_mpi *);
                                          )
 
 static const mbedtls_mpi_sint curve25519_a24 = 0x01DB42;
-static const unsigned char curve25519_part_of_n[] = {
-    0x14, 0xDE, 0xF9, 0xDE, 0xA2, 0xF7, 0x9C, 0xD6,
-    0x58, 0x12, 0x63, 0x1A, 0x5C, 0xF5, 0xD3, 0xED,
+
+static const mbedtls_mpi_uint curve25519_p[] = {
+    MBEDTLS_BYTES_TO_T_UINT_8(0xED, 0XFF, 0XFF, 0XFF, 0XFF, 0XFF, 0XFF, 0XFF),
+    MBEDTLS_BYTES_TO_T_UINT_8(0XFF, 0XFF, 0XFF, 0XFF, 0XFF, 0XFF, 0XFF, 0XFF),
+    MBEDTLS_BYTES_TO_T_UINT_8(0XFF, 0XFF, 0XFF, 0XFF, 0XFF, 0XFF, 0XFF, 0XFF),
+    MBEDTLS_BYTES_TO_T_UINT_8(0XFF, 0XFF, 0XFF, 0XFF, 0XFF, 0XFF, 0XFF, 0X7F)
+};
+
+static const mbedtls_mpi_uint curve25519_n[] = {
+    MBEDTLS_BYTES_TO_T_UINT_8(0XED, 0XD3, 0XF5, 0X5C, 0X1A, 0X63, 0X12, 0X58),
+    MBEDTLS_BYTES_TO_T_UINT_8(0XD6, 0X9C, 0XF7, 0XA2, 0XDE, 0XF9, 0XDE, 0X14),
+    MBEDTLS_BYTES_TO_T_UINT_8(0X00, 0X00, 0X00, 0X00, 0x00, 0x00, 0x00, 0x00),
+    MBEDTLS_BYTES_TO_T_UINT_8(0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10)
 };
 
 static int ecp_use_curve25519(mbedtls_ecp_group *grp)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
 
-    MBEDTLS_MPI_CHK(mbedtls_mpi_lset(&grp->A, curve25519_a24));
+    grp->h = 2;
 
-    MBEDTLS_MPI_CHK(mbedtls_mpi_lset(&grp->P, 1));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_shift_l(&grp->P, 255));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_sub_int(&grp->P, &grp->P, 19));
+    ecp_mpi_load(&grp->P, curve25519_p, sizeof(curve25519_p));
     grp->pbits = mbedtls_mpi_bitlen(&grp->P);
 
-    MBEDTLS_MPI_CHK(mbedtls_mpi_read_binary(&grp->N,
-                                            curve25519_part_of_n, sizeof(curve25519_part_of_n)));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_set_bit(&grp->N, 252, 1));
+    ecp_mpi_load(&grp->N, curve25519_n, sizeof(curve25519_n));
+    grp->nbits = 254;
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_lset(&grp->A, curve25519_a24));
 
     MBEDTLS_MPI_CHK(mbedtls_mpi_lset(&grp->G.X, 9));
     MBEDTLS_MPI_CHK(mbedtls_mpi_lset(&grp->G.Z, 1));
     mbedtls_mpi_free(&grp->G.Y);
-
-    grp->nbits = 254;
 
 cleanup:
     if (ret != 0) {
@@ -17335,194 +17831,266 @@ int mbedtls_ecp_group_load(mbedtls_ecp_group *grp, mbedtls_ecp_group_id id)
 
 #if defined(MBEDTLS_HAVE_INT32)
 
-#define MAX32       N->n
-#define A(j)      N->p[j]
-#define STORE32     N->p[i] = cur;
+#define MAX32       (X_limbs)
+#define A(j)        X[j]
+#define STORE32     X[i] = (mbedtls_mpi_uint) cur;
+#define STORE0      X[i] = 0;
 
 #else
 
-#define MAX32       N->n * 2
-#define A(j) (j) % 2 ? (uint32_t) (N->p[(j)/2] >> 32) : \
-    (uint32_t) (N->p[(j)/2])
-#define STORE32                                   \
-    if (i % 2) {                                 \
-        N->p[i/2] &= 0x00000000FFFFFFFF;          \
-        N->p[i/2] |= ((mbedtls_mpi_uint) cur) << 32;        \
-    } else {                                      \
-        N->p[i/2] &= 0xFFFFFFFF00000000;          \
-        N->p[i/2] |= (mbedtls_mpi_uint) cur;                \
+#define MAX32   (X_limbs * 2)
+#define A(j)                                                \
+    (j) % 2 ?                                               \
+    (uint32_t) (X[(j) / 2] >> 32) :                         \
+    (uint32_t) (X[(j) / 2])
+#define STORE32                                             \
+    if (i % 2) {                                            \
+        X[i/2] &= 0x00000000FFFFFFFF;                       \
+        X[i/2] |= (uint64_t) (cur) << 32;                   \
+    } else {                                                \
+        X[i/2] &= 0xFFFFFFFF00000000;                       \
+        X[i/2] |= (uint32_t) cur;                           \
+    }
+
+#define STORE0                                              \
+    if (i % 2) {                                            \
+        X[i/2] &= 0x00000000FFFFFFFF;                       \
+    } else {                                                \
+        X[i/2] &= 0xFFFFFFFF00000000;                       \
     }
 
 #endif
 
-static inline void add32(uint32_t *dst, uint32_t src, signed char *carry)
+static inline int8_t extract_carry(int64_t cur)
 {
-    *dst += src;
-    *carry += (*dst < src);
+
+    uint32_t hi = (uint32_t) (((uint64_t) cur) >> 32);
+    return (int8_t) ((int64_t) hi - ((int64_t) (hi >> 31) << 32));
 }
 
-static inline void sub32(uint32_t *dst, uint32_t src, signed char *carry)
-{
-    *carry -= (*dst < src);
-    *dst -= src;
-}
+#define ADD(j)    cur += A(j)
+#define SUB(j)    cur -= A(j)
 
-#define ADD(j)    add32(&cur, A(j), &c);
-#define SUB(j)    sub32(&cur, A(j), &c);
+#define ADD_CARRY(cc) cur += (cc)
+#define SUB_CARRY(cc) cur -= (cc)
 
-#define INIT(b)                                                       \
-    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;                    \
-    signed char c = 0, cc;                                              \
-    uint32_t cur;                                                       \
-    size_t i = 0, bits = (b);                                           \
-        \
-                                              \
-    MBEDTLS_MPI_CHK(mbedtls_mpi_grow(N, (b) * 2 / biL + 1));      \
+#define ADD_LAST ADD_CARRY(last_c)
+#define SUB_LAST SUB_CARRY(last_c)
+
+#define INIT(b)                                         \
+    int8_t c = 0, last_c;                               \
+    int64_t cur;                                        \
+    size_t i = 0;                                       \
     LOAD32;
 
-#define NEXT                    \
-    STORE32; i++; LOAD32;       \
-    cc = c; c = 0;              \
-    if (cc < 0)                \
-    sub32(&cur, -cc, &c); \
-    else                        \
-    add32(&cur, cc, &c);  \
+#define NEXT                                            \
+    c = extract_carry(cur);                             \
+    STORE32; i++; LOAD32;                               \
+    ADD_CARRY(c);
 
-#define LAST                                    \
-    STORE32; i++;                               \
-    cur = c > 0 ? c : 0; STORE32;               \
-    cur = 0; while (++i < MAX32) { STORE32; }  \
-    if (c < 0) mbedtls_ecp_fix_negative(N, c, bits);
+#define RESET                                           \
+    c = extract_carry(cur);                             \
+    last_c = c;                                         \
+    STORE32; i = 0; LOAD32;                             \
+    c = 0;                                              \
 
-static void mbedtls_ecp_fix_negative(mbedtls_mpi *N, signed char c, size_t bits)
-{
-    size_t i;
-
-    for (i = 0; i <= bits / 8 / sizeof(mbedtls_mpi_uint); i++) {
-        N->p[i] = ~(mbedtls_mpi_uint) 0 - N->p[i];
-    }
-
-    i = 0;
-    do {
-        ++N->p[i];
-    } while (N->p[i++] == 0 && i <= bits / 8 / sizeof(mbedtls_mpi_uint));
-
-    N->s = -1;
-
-    mbedtls_mpi_uint msw = (mbedtls_mpi_uint) -c;
-#if defined(MBEDTLS_HAVE_INT64)
-    if (bits == 224) {
-        msw <<= 32;
-    }
-#endif
-    N->p[bits / 8 / sizeof(mbedtls_mpi_uint)] += msw;
-}
+#define LAST                                            \
+    c = extract_carry(cur);                             \
+    STORE32; i++;                                       \
+    if (c != 0)                                         \
+    return MBEDTLS_ERR_ECP_BAD_INPUT_DATA;              \
+    while (i < MAX32) { STORE0; i++; }
 
 static int ecp_mod_p256(mbedtls_mpi *N)
 {
-    INIT(256);
-
-    ADD(8); ADD(9);
-    SUB(11); SUB(12); SUB(13); SUB(14);             NEXT;
-
-    ADD(9); ADD(10);
-    SUB(12); SUB(13); SUB(14); SUB(15);             NEXT;
-
-    ADD(10); ADD(11);
-    SUB(13); SUB(14); SUB(15);                        NEXT;
-
-    ADD(11); ADD(11); ADD(12); ADD(12); ADD(13);
-    SUB(15); SUB(8); SUB(9);                        NEXT;
-
-    ADD(12); ADD(12); ADD(13); ADD(13); ADD(14);
-    SUB(9); SUB(10);                                   NEXT;
-
-    ADD(13); ADD(13); ADD(14); ADD(14); ADD(15);
-    SUB(10); SUB(11);                                   NEXT;
-
-    ADD(14); ADD(14); ADD(15); ADD(15); ADD(14); ADD(13);
-    SUB(8); SUB(9);                                   NEXT;
-
-    ADD(15); ADD(15); ADD(15); ADD(8);
-    SUB(10); SUB(11); SUB(12); SUB(13);             LAST;
-
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    size_t expected_width = BITS_TO_LIMBS(256) * 2;
+    MBEDTLS_MPI_CHK(mbedtls_mpi_grow(N, expected_width));
+    ret = mbedtls_ecp_mod_p256_raw(N->p, expected_width);
 cleanup:
     return ret;
+}
+
+MBEDTLS_STATIC_TESTABLE
+int mbedtls_ecp_mod_p256_raw(mbedtls_mpi_uint *X, size_t X_limbs)
+{
+    if (X_limbs != BITS_TO_LIMBS(256) * 2) {
+        return MBEDTLS_ERR_ECP_BAD_INPUT_DATA;
+    }
+
+    INIT(256);
+
+    ADD(8);  ADD(9);
+    SUB(11); SUB(12); SUB(13); SUB(14);                   NEXT;
+
+    ADD(9);  ADD(10);
+    SUB(12); SUB(13); SUB(14); SUB(15);                   NEXT;
+
+    ADD(10); ADD(11);
+    SUB(13); SUB(14); SUB(15);                            NEXT;
+
+    ADD(11); ADD(11); ADD(12); ADD(12); ADD(13);
+    SUB(15); SUB(8);  SUB(9);                             NEXT;
+
+    ADD(12); ADD(12); ADD(13); ADD(13); ADD(14);
+    SUB(9);  SUB(10);                                     NEXT;
+
+    ADD(13); ADD(13); ADD(14); ADD(14); ADD(15);
+    SUB(10); SUB(11);                                     NEXT;
+
+    ADD(14); ADD(14); ADD(15); ADD(15); ADD(14); ADD(13);
+    SUB(8);  SUB(9);                                      NEXT;
+
+    ADD(15); ADD(15); ADD(15); ADD(8);
+    SUB(10); SUB(11); SUB(12); SUB(13);
+
+    for (size_t round = 0; round < 2; ++round) {
+        RESET;
+
+        ADD_LAST; NEXT;
+        ;         NEXT;
+        ;         NEXT;
+        SUB_LAST; NEXT;
+        ;         NEXT;
+        ;         NEXT;
+        SUB_LAST; NEXT;
+        ADD_LAST;
+    }
+
+    LAST;
+
+    return 0;
 }
 
 static int ecp_mod_p384(mbedtls_mpi *N)
 {
-    INIT(384);
-
-    ADD(12); ADD(21); ADD(20);
-    SUB(23);                                              NEXT;
-
-    ADD(13); ADD(22); ADD(23);
-    SUB(12); SUB(20);                                   NEXT;
-
-    ADD(14); ADD(23);
-    SUB(13); SUB(21);                                   NEXT;
-
-    ADD(15); ADD(12); ADD(20); ADD(21);
-    SUB(14); SUB(22); SUB(23);                        NEXT;
-
-    ADD(21); ADD(21); ADD(16); ADD(13); ADD(12); ADD(20); ADD(22);
-    SUB(15); SUB(23); SUB(23);                        NEXT;
-
-    ADD(22); ADD(22); ADD(17); ADD(14); ADD(13); ADD(21); ADD(23);
-    SUB(16);                                              NEXT;
-
-    ADD(23); ADD(23); ADD(18); ADD(15); ADD(14); ADD(22);
-    SUB(17);                                              NEXT;
-
-    ADD(19); ADD(16); ADD(15); ADD(23);
-    SUB(18);                                              NEXT;
-
-    ADD(20); ADD(17); ADD(16);
-    SUB(19);                                              NEXT;
-
-    ADD(21); ADD(18); ADD(17);
-    SUB(20);                                              NEXT;
-
-    ADD(22); ADD(19); ADD(18);
-    SUB(21);                                              NEXT;
-
-    ADD(23); ADD(20); ADD(19);
-    SUB(22);                                              LAST;
-
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    size_t expected_width = BITS_TO_LIMBS(384) * 2;
+    MBEDTLS_MPI_CHK(mbedtls_mpi_grow(N, expected_width));
+    ret = mbedtls_ecp_mod_p384_raw(N->p, expected_width);
 cleanup:
     return ret;
 }
 
-#undef A
-#undef LOAD32
-#undef STORE32
-#undef MAX32
-#undef INIT
-#undef NEXT
-#undef LAST
-
-#define P255_WIDTH      (255 / 8 / sizeof(mbedtls_mpi_uint) + 1)
-
-static int ecp_mod_p255(mbedtls_mpi *N)
+MBEDTLS_STATIC_TESTABLE
+int mbedtls_ecp_mod_p384_raw(mbedtls_mpi_uint *X, size_t X_limbs)
 {
-    mbedtls_mpi_uint Mp[P255_WIDTH];
-
-    mbedtls_mpi_uint * const NT_p = N->p + P255_WIDTH;
-    const size_t NT_n = N->n - P255_WIDTH;
-    if (N->n <= P255_WIDTH) {
-        return 0;
-    }
-    if (NT_n > P255_WIDTH) {
+    if (X_limbs != BITS_TO_LIMBS(384) * 2) {
         return MBEDTLS_ERR_ECP_BAD_INPUT_DATA;
     }
 
-    memcpy(Mp,   NT_p, sizeof(mbedtls_mpi_uint) * NT_n);
-    memset(NT_p, 0,    sizeof(mbedtls_mpi_uint) * NT_n);
+    INIT(384);
 
-    mbedtls_mpi_core_mla(N->p, P255_WIDTH + 1,
-                         Mp, NT_n,
-                         38);
+    ADD(12); ADD(21); ADD(20);
+    SUB(23);                                                NEXT;
+
+    ADD(13); ADD(22); ADD(23);
+    SUB(12); SUB(20);                                       NEXT;
+
+    ADD(14); ADD(23);
+    SUB(13); SUB(21);                                       NEXT;
+
+    ADD(15); ADD(12); ADD(20); ADD(21);
+    SUB(14); SUB(22); SUB(23);                              NEXT;
+
+    ADD(21); ADD(21); ADD(16); ADD(13); ADD(12); ADD(20); ADD(22);
+    SUB(15); SUB(23); SUB(23);                              NEXT;
+
+    ADD(22); ADD(22); ADD(17); ADD(14); ADD(13); ADD(21); ADD(23);
+    SUB(16);                                                NEXT;
+
+    ADD(23); ADD(23); ADD(18); ADD(15); ADD(14); ADD(22);
+    SUB(17);                                                NEXT;
+
+    ADD(19); ADD(16); ADD(15); ADD(23);
+    SUB(18);                                                NEXT;
+
+    ADD(20); ADD(17); ADD(16);
+    SUB(19);                                                NEXT;
+
+    ADD(21); ADD(18); ADD(17);
+    SUB(20);                                                NEXT;
+
+    ADD(22); ADD(19); ADD(18);
+    SUB(21);                                                NEXT;
+
+    ADD(23); ADD(20); ADD(19);
+    SUB(22);
+
+    for (size_t round = 0; round < 2; ++round) {
+        RESET;
+
+        ADD_LAST; NEXT;
+        SUB_LAST; NEXT;
+        ;         NEXT;
+        ADD_LAST; NEXT;
+        ADD_LAST; NEXT;
+        ;         NEXT;
+        ;         NEXT;
+        ;         NEXT;
+        ;         NEXT;
+        ;         NEXT;
+        ;         NEXT;
+
+    }
+
+    LAST;
+
+    return 0;
+}
+
+#undef LOAD32
+#undef MAX32
+#undef A
+#undef STORE32
+#undef STORE0
+#undef ADD
+#undef SUB
+#undef ADD_CARRY
+#undef SUB_CARRY
+#undef ADD_LAST
+#undef SUB_LAST
+#undef INIT
+#undef NEXT
+#undef RESET
+#undef LAST
+
+#define P255_WIDTH      BITS_TO_LIMBS(255)
+
+static int ecp_mod_p255(mbedtls_mpi *N)
+{
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    size_t expected_width = BITS_TO_LIMBS(255) * 2;
+    MBEDTLS_MPI_CHK(mbedtls_mpi_grow(N, expected_width));
+    ret = mbedtls_ecp_mod_p255_raw(N->p, expected_width);
+cleanup:
+    return ret;
+}
+
+MBEDTLS_STATIC_TESTABLE
+int mbedtls_ecp_mod_p255_raw(mbedtls_mpi_uint *X, size_t X_Limbs)
+{
+
+    if (X_Limbs != BITS_TO_LIMBS(255) * 2) {
+        return MBEDTLS_ERR_ECP_BAD_INPUT_DATA;
+    }
+
+    mbedtls_mpi_uint carry[P255_WIDTH] = { 0 };
+
+    mbedtls_mpi_uint * const A1 = X + P255_WIDTH;
+    const size_t A1_limbs = X_Limbs - P255_WIDTH;
+
+    *carry = mbedtls_mpi_core_mla(X, P255_WIDTH, A1, A1_limbs, 38);
+
+    memset(A1, 0, sizeof(mbedtls_mpi_uint) * A1_limbs);
+
+    *carry <<= 1;
+    *carry += (X[P255_WIDTH - 1] >> (biL - 1));
+    *carry *= 19;
+
+    X[P255_WIDTH - 1] <<= 1; X[P255_WIDTH - 1] >>= 1;
+
+    (void) mbedtls_mpi_core_add(X, X, carry, P255_WIDTH);
 
     return 0;
 }
@@ -17677,8 +18245,10 @@ void mbedtls_ecp_group_free(mbedtls_ecp_group *grp)
         mbedtls_mpi_free(&grp->B);
         mbedtls_ecp_point_free(&grp->G);
 
-        mbedtls_mpi_free(&grp->N);
-        mbedtls_mpi_free(&grp->P);
+        if (grp->h != 2) {
+            mbedtls_mpi_free(&grp->N);
+            mbedtls_mpi_free(&grp->P);
+        }
     }
 
     if (!ecp_group_is_static_comb_table(grp) && grp->T != NULL) {
@@ -17942,6 +18512,7 @@ int mbedtls_ecp_tls_read_group_id(mbedtls_ecp_group_id *grp,
 static int ecp_modp(mbedtls_mpi *N, const mbedtls_ecp_group *grp)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    mbedtls_mpi_uint c;
 
     if (grp->modp == NULL) {
         return mbedtls_mpi_mod_mpi(N, N, &grp->P);
@@ -17954,14 +18525,8 @@ static int ecp_modp(mbedtls_mpi *N, const mbedtls_ecp_group *grp)
 
     MBEDTLS_MPI_CHK(grp->modp(N));
 
-    while (N->s < 0 && mbedtls_mpi_cmp_int(N, 0) != 0) {
-        MBEDTLS_MPI_CHK(mbedtls_mpi_add_mpi(N, N, &grp->P));
-    }
-
-    while (mbedtls_mpi_cmp_mpi(N, &grp->P) >= 0) {
-
-        MBEDTLS_MPI_CHK(mbedtls_mpi_sub_abs(N, N, &grp->P));
-    }
+    c = mbedtls_mpi_core_sub(N->p, N->p, grp->P.p, grp->P.n);
+    (void) mbedtls_mpi_core_add_if(N->p, grp->P.p, grp->P.n, (unsigned) c);
 
 cleanup:
     return ret;
@@ -18082,7 +18647,7 @@ cleanup:
     MBEDTLS_MPI_CHK(mbedtls_mpi_mul_int_mod(grp, X, A, c))
 
 #define MPI_ECP_INV(dst, src)                                                 \
-    MBEDTLS_MPI_CHK(mbedtls_mpi_inv_mod((dst), (src), &grp->P))
+    MBEDTLS_MPI_CHK(mbedtls_mpi_gcd_modinv_odd(NULL, (dst), (src), &grp->P))
 
 #define MPI_ECP_MOV(X, A)                                                     \
     MBEDTLS_MPI_CHK(mbedtls_mpi_copy(X, A))
@@ -18652,10 +19217,6 @@ static int ecp_mul_comb_after_precomp(const mbedtls_ecp_group *grp,
                                       f_rng, p_rng, rs_ctx));
     MBEDTLS_MPI_CHK(ecp_safe_invert_jac(grp, RR, parity_trick));
 
-    if (f_rng != 0) {
-        MBEDTLS_MPI_CHK(ecp_randomize_jac(grp, RR, f_rng, p_rng));
-    }
-
     MBEDTLS_MPI_CHK(ecp_normalize_jac(grp, RR));
 
 cleanup:
@@ -18875,7 +19436,6 @@ static int ecp_mul_mxz(mbedtls_ecp_group *grp, mbedtls_ecp_point *R,
         MPI_ECP_COND_SWAP(&R->Z, &RP.Z, b);
     }
 
-    MBEDTLS_MPI_CHK(ecp_randomize_mxz(grp, R, f_rng, p_rng));
     MBEDTLS_MPI_CHK(ecp_normalize_mxz(grp, R));
 
 cleanup:
@@ -19575,11 +20135,13 @@ static int ecdh_calc_secret_internal(mbedtls_ecdh_context_mbed *ctx,
         return ret;
     }
 
-    if (mbedtls_mpi_size(&ctx->z) > blen) {
-        return MBEDTLS_ERR_ECP_BAD_INPUT_DATA;
+    size_t p_bytes = ctx->grp.pbits / 8 + ((ctx->grp.pbits % 8) != 0);
+
+    if (p_bytes > blen) {
+        return MBEDTLS_ERR_ECP_BUFFER_TOO_SMALL;
     }
 
-    *olen = ctx->grp.pbits / 8 + ((ctx->grp.pbits % 8) != 0);
+    *olen = p_bytes;
 
     if (mbedtls_ecp_get_type(&ctx->grp) == MBEDTLS_ECP_TYPE_MONTGOMERY) {
         return mbedtls_mpi_write_binary_le(&ctx->z, buf, *olen);
@@ -19644,6 +20206,90 @@ int mbedtls_ecdsa_can_do(mbedtls_ecp_group_id gid)
     }
 }
 
+static void ecdsa_copy_limbs(mbedtls_mpi_uint *x, size_t limbs,
+                             const mbedtls_mpi *a)
+{
+    if (a->n == 0) {
+
+        return;
+    }
+    size_t copy_limbs = a->n < limbs ? a->n : limbs;
+    memcpy(x, a->p, copy_limbs * sizeof(*x));
+}
+
+MBEDTLS_STATIC_TESTABLE int mbedtls_ecdsa_compute_s(const mbedtls_mpi *N,
+                                                    const mbedtls_mpi *d,
+                                                    const mbedtls_mpi *k,
+                                                    mbedtls_mpi *e,
+                                                    const mbedtls_mpi *r,
+                                                    mbedtls_mpi *s)
+{
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    const size_t limbs = N->n;
+
+    mbedtls_mpi_uint *scratch = NULL;
+    mbedtls_mpi_uint mm, carry, borrow;
+    mbedtls_mpi_uint *r_mont, *d_mont, *inv_k_mont, *working;
+    size_t scratch_limbs;
+    mbedtls_mpi mont_r2;
+    mbedtls_mpi_init(&mont_r2);
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_core_get_mont_r2_unsafe(&mont_r2, N));
+    mm = mbedtls_mpi_core_montmul_init(N->p);
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_grow(s, limbs));
+    mbedtls_mpi_lset(s, 0);
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_grow(e, limbs));
+
+    scratch_limbs = (3 + 5) * limbs;
+    scratch = (mbedtls_mpi_uint *) mbedtls_calloc(scratch_limbs, sizeof(*scratch));
+    if (scratch == NULL) {
+        ret = MBEDTLS_ERR_MPI_ALLOC_FAILED;
+        goto cleanup;
+    }
+
+    r_mont = scratch;
+    d_mont = r_mont + limbs;
+    inv_k_mont = d_mont + limbs;
+    working = inv_k_mont + limbs;
+
+    mbedtls_mpi_core_gcd_modinv_odd(s->p, inv_k_mont, k->p, limbs, N->p, limbs, working);
+    mbedtls_mpi_core_to_mont_rep(inv_k_mont, inv_k_mont, N->p, limbs, mm,
+                                 mont_r2.p, working);
+
+    ecdsa_copy_limbs(r_mont, limbs, r);
+    mbedtls_mpi_core_to_mont_rep(r_mont, r_mont, N->p, limbs, mm,
+                                 mont_r2.p, working);
+
+    ecdsa_copy_limbs(d_mont, limbs, d);
+    mbedtls_mpi_core_to_mont_rep(d_mont, d_mont, N->p, limbs, mm,
+                                 mont_r2.p, working);
+
+    mbedtls_mpi_core_to_mont_rep(e->p, e->p, N->p, limbs, mm,
+                                 mont_r2.p, working);
+
+    mbedtls_mpi_core_montmul(s->p, r_mont, d_mont, limbs, N->p, limbs,
+                             mm, working);
+
+    carry = mbedtls_mpi_core_add(s->p, s->p, e->p, limbs);
+    borrow = mbedtls_mpi_core_sub(e->p, s->p, N->p, limbs);
+    mbedtls_mpi_core_cond_assign(s->p, e->p, limbs,
+                                 mbedtls_ct_bool(carry | (borrow ^ 1)));
+
+    mbedtls_mpi_core_montmul(s->p, s->p, inv_k_mont, limbs, N->p, limbs,
+                             mm, working);
+
+    mbedtls_mpi_core_from_mont_rep(s->p, s->p, N->p, limbs, mm, working);
+
+cleanup:
+    if (scratch != NULL) {
+        mbedtls_zeroize_and_free(scratch, scratch_limbs * sizeof(*scratch));
+    }
+    mbedtls_mpi_free(&mont_r2);
+    return ret;
+}
+
 int mbedtls_ecdsa_sign_restartable(mbedtls_ecp_group *grp,
                                    mbedtls_mpi *r, mbedtls_mpi *s,
                                    const mbedtls_mpi *d, const unsigned char *buf, size_t blen,
@@ -19655,7 +20301,7 @@ int mbedtls_ecdsa_sign_restartable(mbedtls_ecp_group *grp,
     int ret, key_tries, sign_tries;
     int *p_sign_tries = &sign_tries, *p_key_tries = &key_tries;
     mbedtls_ecp_point R;
-    mbedtls_mpi k, e, t;
+    mbedtls_mpi k, e;
     mbedtls_mpi *pk = &k, *pr = r;
 
     if (!mbedtls_ecdsa_can_do(grp->id) || grp->N.p == NULL) {
@@ -19667,7 +20313,7 @@ int mbedtls_ecdsa_sign_restartable(mbedtls_ecp_group *grp,
     }
 
     mbedtls_ecp_point_init(&R);
-    mbedtls_mpi_init(&k); mbedtls_mpi_init(&e); mbedtls_mpi_init(&t);
+    mbedtls_mpi_init(&k); mbedtls_mpi_init(&e);
 
     ECDSA_RS_ENTER(sig);
 
@@ -19698,22 +20344,13 @@ int mbedtls_ecdsa_sign_restartable(mbedtls_ecp_group *grp,
 
         MBEDTLS_MPI_CHK(derive_mpi(grp, &e, buf, blen));
 
-        MBEDTLS_MPI_CHK(mbedtls_ecp_gen_privkey(grp, &t, f_rng_blind,
-                                                p_rng_blind));
-
-        MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(s, pr, d));
-        MBEDTLS_MPI_CHK(mbedtls_mpi_add_mpi(&e, &e, s));
-        MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(&e, &e, &t));
-        MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(pk, pk, &t));
-        MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(pk, pk, &grp->N));
-        MBEDTLS_MPI_CHK(mbedtls_mpi_inv_mod(s, pk, &grp->N));
-        MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(s, s, &e));
-        MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(s, s, &grp->N));
+        MBEDTLS_MPI_CHK(mbedtls_ecdsa_compute_s(&grp->N, d, pk,
+                                                &e, pr, s));
     } while (mbedtls_mpi_cmp_int(s, 0) == 0);
 
 cleanup:
     mbedtls_ecp_point_free(&R);
-    mbedtls_mpi_free(&k); mbedtls_mpi_free(&e); mbedtls_mpi_free(&t);
+    mbedtls_mpi_free(&k); mbedtls_mpi_free(&e);
 
     ECDSA_RS_LEAVE(sig);
 
@@ -19752,7 +20389,7 @@ int mbedtls_ecdsa_verify_restartable(mbedtls_ecp_group *grp,
 
     ECDSA_BUDGET(MBEDTLS_ECP_OPS_CHK + MBEDTLS_ECP_OPS_INV + 2);
 
-    MBEDTLS_MPI_CHK(mbedtls_mpi_inv_mod(&s_inv, s, &grp->N));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_gcd_modinv_odd(NULL, &s_inv, s, &grp->N));
 
     MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(pu1, &e, &s_inv));
     MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(pu1, pu1, &grp->N));
@@ -20000,7 +20637,7 @@ int mbedtls_rsa_deduce_primes(mbedtls_mpi const *N,
     for (; attempt < num_primes; ++attempt) {
         MBEDTLS_MPI_CHK(mbedtls_mpi_lset(&K, primes[attempt]));
 
-        MBEDTLS_MPI_CHK(mbedtls_mpi_gcd(P, &K, N));
+        MBEDTLS_MPI_CHK(mbedtls_mpi_gcd_modinv_odd(P, NULL, &K, N));
         if (mbedtls_mpi_cmp_int(P, 1) != 0) {
             continue;
         }
@@ -20016,7 +20653,7 @@ int mbedtls_rsa_deduce_primes(mbedtls_mpi const *N,
             }
 
             MBEDTLS_MPI_CHK(mbedtls_mpi_add_int(&K, &K, 1));
-            MBEDTLS_MPI_CHK(mbedtls_mpi_gcd(P, &K, N));
+            MBEDTLS_MPI_CHK(mbedtls_mpi_gcd_modinv_odd(P, NULL, &K, N));
 
             if (mbedtls_mpi_cmp_int(P, 1) ==  1 &&
                 mbedtls_mpi_cmp_mpi(P, N) == -1) {
@@ -20052,7 +20689,7 @@ int mbedtls_rsa_deduce_private_exponent(mbedtls_mpi const *P,
     int ret = 0;
     mbedtls_mpi K, L;
 
-    if (D == NULL || mbedtls_mpi_cmp_int(D, 0) != 0) {
+    if (D == NULL) {
         return MBEDTLS_ERR_MPI_BAD_INPUT_DATA;
     }
 
@@ -20060,6 +20697,10 @@ int mbedtls_rsa_deduce_private_exponent(mbedtls_mpi const *P,
         mbedtls_mpi_cmp_int(Q, 1) <= 0 ||
         mbedtls_mpi_cmp_int(E, 0) == 0) {
         return MBEDTLS_ERR_MPI_BAD_INPUT_DATA;
+    }
+
+    if (mbedtls_mpi_get_bit(E, 0) != 1) {
+        return MBEDTLS_ERR_MPI_NOT_ACCEPTABLE;
     }
 
     mbedtls_mpi_init(&K);
@@ -20073,7 +20714,7 @@ int mbedtls_rsa_deduce_private_exponent(mbedtls_mpi const *P,
     MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(&K, &K, &L));
     MBEDTLS_MPI_CHK(mbedtls_mpi_div_mpi(&K, NULL, &K, D));
 
-    MBEDTLS_MPI_CHK(mbedtls_mpi_inv_mod(D, E, &K));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_inv_mod_even_in_range(D, E, &K));
 
 cleanup:
 
@@ -20102,7 +20743,7 @@ int mbedtls_rsa_deduce_crt(const mbedtls_mpi *P, const mbedtls_mpi *Q,
     }
 
     if (QP != NULL) {
-        MBEDTLS_MPI_CHK(mbedtls_mpi_inv_mod(QP, Q, P));
+        MBEDTLS_MPI_CHK(mbedtls_mpi_inv_mod_odd(QP, Q, P));
     }
 
 cleanup:
@@ -20404,11 +21045,9 @@ int mbedtls_rsa_parse_pubkey(mbedtls_rsa_context *rsa, const unsigned char *key,
     return 0;
 }
 
-static int mbedtls_ct_rsaes_pkcs1_v15_unpadding(unsigned char *input,
-                                                size_t ilen,
-                                                unsigned char *output,
-                                                size_t output_max_len,
-                                                size_t *olen)
+MBEDTLS_STATIC_TESTABLE int mbedtls_ct_rsaes_pkcs1_v15_unpadding(
+    unsigned char *input, size_t ilen,
+    unsigned char *output, size_t output_max_len, size_t *olen)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     size_t i, plaintext_max_size;
@@ -20724,13 +21363,67 @@ cleanup:
     return 0;
 }
 
+static int rsa_apply_crt(mbedtls_mpi *T,
+                         const mbedtls_mpi *TP,
+                         const mbedtls_mpi *TQ,
+                         const mbedtls_rsa_context *ctx)
+{
+    int ret;
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_sub_mpi(T, TP, TQ));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(T, T, &ctx->QP));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(T, T, &ctx->P));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(T, T, &ctx->Q));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_add_mpi(T, T, TQ));
+
+cleanup:
+    return ret;
+}
+
+static int rsa_gen_rand_with_inverse(const mbedtls_rsa_context *ctx,
+                                     mbedtls_mpi *A,
+                                     mbedtls_mpi *B,
+                                     int (*f_rng)(void *, unsigned char *, size_t),
+                                     void *p_rng)
+{
+    int ret;
+    mbedtls_mpi Ap, Aq, Bp, Bq, G;
+
+    mbedtls_mpi_init(&Ap); mbedtls_mpi_init(&Aq);
+    mbedtls_mpi_init(&Bp); mbedtls_mpi_init(&Bq);
+    mbedtls_mpi_init(&G);
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_random(&Ap, 1, &ctx->P, f_rng, p_rng));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_gcd_modinv_odd(&G, &Bp, &Ap, &ctx->P));
+    if (mbedtls_mpi_cmp_int(&G, 1) != 0) {
+
+        ret = MBEDTLS_ERR_RSA_RNG_FAILED;
+        goto cleanup;
+    }
+
+    MBEDTLS_MPI_CHK(mbedtls_mpi_random(&Aq, 1, &ctx->Q, f_rng, p_rng));
+    MBEDTLS_MPI_CHK(mbedtls_mpi_gcd_modinv_odd(&G, &Bq, &Aq, &ctx->Q));
+    if (mbedtls_mpi_cmp_int(&G, 1) != 0) {
+
+        ret = MBEDTLS_ERR_RSA_RNG_FAILED;
+        goto cleanup;
+    }
+
+    MBEDTLS_MPI_CHK(rsa_apply_crt(A, &Ap, &Aq, ctx));
+    MBEDTLS_MPI_CHK(rsa_apply_crt(B, &Bp, &Bq, ctx));
+
+cleanup:
+    mbedtls_mpi_free(&Ap); mbedtls_mpi_free(&Aq);
+    mbedtls_mpi_free(&Bp); mbedtls_mpi_free(&Bq);
+    mbedtls_mpi_free(&G);
+
+    return ret;
+}
+
 static int rsa_prepare_blinding(mbedtls_rsa_context *ctx,
                                 int (*f_rng)(void *, unsigned char *, size_t), void *p_rng)
 {
-    int ret, count = 0;
-    mbedtls_mpi R;
-
-    mbedtls_mpi_init(&R);
+    int ret;
 
     if (ctx->Vf.p != NULL) {
 
@@ -20738,37 +21431,14 @@ static int rsa_prepare_blinding(mbedtls_rsa_context *ctx,
         MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(&ctx->Vi, &ctx->Vi, &ctx->N));
         MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(&ctx->Vf, &ctx->Vf, &ctx->Vf));
         MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(&ctx->Vf, &ctx->Vf, &ctx->N));
-
         goto cleanup;
     }
 
-    do {
-        if (count++ > 10) {
-            ret = MBEDTLS_ERR_RSA_RNG_FAILED;
-            goto cleanup;
-        }
-
-        MBEDTLS_MPI_CHK(mbedtls_mpi_fill_random(&ctx->Vf, ctx->len - 1, f_rng, p_rng));
-
-        MBEDTLS_MPI_CHK(mbedtls_mpi_fill_random(&R, ctx->len - 1, f_rng, p_rng));
-        MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(&ctx->Vi, &ctx->Vf, &R));
-        MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(&ctx->Vi, &ctx->Vi, &ctx->N));
-
-        ret = mbedtls_mpi_inv_mod(&ctx->Vi, &ctx->Vi, &ctx->N);
-        if (ret != 0 && ret != MBEDTLS_ERR_MPI_NOT_ACCEPTABLE) {
-            goto cleanup;
-        }
-
-    } while (ret == MBEDTLS_ERR_MPI_NOT_ACCEPTABLE);
-
-    MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(&ctx->Vi, &ctx->Vi, &R));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(&ctx->Vi, &ctx->Vi, &ctx->N));
+    MBEDTLS_MPI_CHK(rsa_gen_rand_with_inverse(ctx, &ctx->Vf, &ctx->Vi, f_rng, p_rng));
 
     MBEDTLS_MPI_CHK(mbedtls_mpi_exp_mod(&ctx->Vi, &ctx->Vi, &ctx->E, &ctx->N, &ctx->RN));
 
 cleanup:
-    mbedtls_mpi_free(&R);
-
     return ret;
 }
 
@@ -20873,13 +21543,7 @@ int mbedtls_rsa_private(mbedtls_rsa_context *ctx,
 
     MBEDTLS_MPI_CHK(mbedtls_mpi_exp_mod(&TP, &T, &DP_blind, &ctx->P, &ctx->RP));
     MBEDTLS_MPI_CHK(mbedtls_mpi_exp_mod(&TQ, &T, &DQ_blind, &ctx->Q, &ctx->RQ));
-
-    MBEDTLS_MPI_CHK(mbedtls_mpi_sub_mpi(&T, &TP, &TQ));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(&TP, &T, &ctx->QP));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_mod_mpi(&T, &TP, &ctx->P));
-
-    MBEDTLS_MPI_CHK(mbedtls_mpi_mul_mpi(&TP, &T, &ctx->Q));
-    MBEDTLS_MPI_CHK(mbedtls_mpi_add_mpi(&T, &TQ, &TP));
+    MBEDTLS_MPI_CHK(rsa_apply_crt(&T, &TP, &TQ, ctx));
 
     MBEDTLS_MPI_CHK(mbedtls_mpi_exp_mod(&check_result_blinded, &T, &ctx->E,
                                         &ctx->N, &ctx->RN));
@@ -21888,7 +22552,7 @@ static inline mbedtls_ecp_group_id mbedtls_pk_get_ec_group_id(const mbedtls_pk_c
 }
 
 #define MBEDTLS_PK_IS_RFC8410_GROUP_ID(id)  \
-    ((id == MBEDTLS_ECP_DP_CURVE25519) || (id == MBEDTLS_ECP_DP_CURVE448))
+    (((id) == MBEDTLS_ECP_DP_CURVE25519) || ((id) == MBEDTLS_ECP_DP_CURVE448))
 
 int mbedtls_pk_ecc_set_group(mbedtls_pk_context *pk, mbedtls_ecp_group_id grp_id);
 
@@ -22797,6 +23461,7 @@ int mbedtls_pk_load_file(const char *path, unsigned char **buf, size_t *n)
 
 #define MBEDTLS_X509_SAN_OTHER_NAME                      0
 #define MBEDTLS_X509_SAN_RFC822_NAME                     1
+#define MBEDTLS_X509_SAN_NONE                           -1
 #define MBEDTLS_X509_SAN_DNS_NAME                        2
 #define MBEDTLS_X509_SAN_DIRECTORY_NAME                  4
 #define MBEDTLS_X509_SAN_UNIFORM_RESOURCE_IDENTIFIER     6
@@ -22959,6 +23624,8 @@ int mbedtls_x509_info_cert_type(char **buf, size_t *size,
                                 unsigned char ns_cert_type);
 int mbedtls_x509_info_key_usage(char **buf, size_t *size,
                                 unsigned int key_usage);
+
+
 
 #include <stdio.h>
 #include <string.h>
@@ -23344,6 +24011,11 @@ int mbedtls_x509_dn_gets(char *buf, size_t size, const mbedtls_x509_name *dn)
     name = dn;
     p = buf;
     n = size;
+
+    if (size == 0) {
+        return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
+    }
+    buf[0] = 0;
 
     while (name != NULL) {
         if (!name->oid.p) {
@@ -24413,7 +25085,10 @@ const mbedtls_x509_crt_profile mbedtls_x509_crt_profile_default =
 
     MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA256) |
     MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA384) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA512),
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA512) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA3_256) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA3_384) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA3_512),
     0xFFFFFFF,
 
     MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_SECP256R1) |
@@ -24440,8 +25115,8 @@ const mbedtls_x509_crt_profile mbedtls_x509_crt_profile_suiteb =
     0,
 };
 
-static int x509_profile_check_md_alg(const mbedtls_x509_crt_profile *profile,
-                                     mbedtls_md_type_t md_alg)
+int mbedtls_x509_profile_check_md_alg(const mbedtls_x509_crt_profile *profile,
+                                      mbedtls_md_type_t md_alg)
 {
     if (md_alg == MBEDTLS_MD_NONE) {
         return -1;
@@ -24454,8 +25129,8 @@ static int x509_profile_check_md_alg(const mbedtls_x509_crt_profile *profile,
     return -1;
 }
 
-static int x509_profile_check_pk_alg(const mbedtls_x509_crt_profile *profile,
-                                     mbedtls_pk_type_t pk_alg)
+int mbedtls_x509_profile_check_pk_alg(const mbedtls_x509_crt_profile *profile,
+                                      mbedtls_pk_type_t pk_alg)
 {
     if (pk_alg == MBEDTLS_PK_NONE) {
         return -1;
@@ -24525,10 +25200,11 @@ static int x509_memcasecmp(const void *s1, const void *s2, size_t len)
     return 0;
 }
 
-static int x509_check_wildcard(const char *cn, const mbedtls_x509_buf *name)
+static int x509_check_dns_wildcard(const char *cn, size_t cn_len,
+                                   const mbedtls_x509_buf *name)
 {
     size_t i;
-    size_t cn_idx = 0, cn_len = strlen(cn);
+    size_t cn_idx = 0;
 
     if (name->len < 3 || name->p[0] != '*' || name->p[1] != '.') {
         return -1;
@@ -24722,20 +25398,19 @@ static int x509_get_basic_constraints(unsigned char **p,
     }
 
     if (*p == end) {
+
         return 0;
     }
 
+    if ((size_t) (end - *p) != len) {
+
+        return MBEDTLS_ERR_X509_INVALID_EXTENSIONS;
+    }
+
     if ((ret = mbedtls_asn1_get_bool(p, end, ca_istrue)) != 0) {
-        if (ret == MBEDTLS_ERR_ASN1_UNEXPECTED_TAG) {
-            ret = mbedtls_asn1_get_int(p, end, ca_istrue);
-        }
 
-        if (ret != 0) {
+        if (ret != MBEDTLS_ERR_ASN1_UNEXPECTED_TAG) {
             return MBEDTLS_ERROR_ADD(MBEDTLS_ERR_X509_INVALID_EXTENSIONS, ret);
-        }
-
-        if (*ca_istrue != 0) {
-            *ca_istrue = 1;
         }
     }
 
@@ -24820,6 +25495,10 @@ static int x509_get_authority_key_id(unsigned char **p,
     if (*p + len != end) {
         return MBEDTLS_ERROR_ADD(MBEDTLS_ERR_X509_INVALID_EXTENSIONS,
                                  MBEDTLS_ERR_ASN1_LENGTH_MISMATCH);
+    }
+
+    if (*p == end) {
+        return 0;
     }
 
     ret = mbedtls_asn1_get_tag(p, end, &len,
@@ -25687,16 +26366,15 @@ static int x509_info_cert_policies(char **buf, size_t *size,
 
     return 0;
 }
-
-#define BEFORE_COLON    18
-#define BC              "18"
+#define MBEDTLS_BEFORE_COLON        18
+#define MBEDTLS_BEFORE_COLON_STR    "18"
 int mbedtls_x509_crt_info(char *buf, size_t size, const char *prefix,
                           const mbedtls_x509_crt *crt)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     size_t n;
     char *p;
-    char key_size_str[BEFORE_COLON];
+    char key_size_str[MBEDTLS_BEFORE_COLON];
 
     p = buf;
     n = size;
@@ -25749,13 +26427,13 @@ int mbedtls_x509_crt_info(char *buf, size_t size, const char *prefix,
                                     crt->sig_md, crt->sig_opts);
     MBEDTLS_X509_SAFE_SNPRINTF;
 
-    if ((ret = mbedtls_x509_key_size_helper(key_size_str, BEFORE_COLON,
+    if ((ret = mbedtls_x509_key_size_helper(key_size_str, MBEDTLS_BEFORE_COLON,
                                             mbedtls_pk_get_name(&crt->pk))) != 0) {
         return ret;
     }
 
-    ret = mbedtls_snprintf(p, n, "\n%s%-" BC "s: %d bits", prefix, key_size_str,
-                           (int) mbedtls_pk_get_bitlen(&crt->pk));
+    ret = mbedtls_snprintf(p, n, "\n%s%-" MBEDTLS_BEFORE_COLON_STR "s: %d bits",
+                           prefix, key_size_str, (int) mbedtls_pk_get_bitlen(&crt->pk));
     MBEDTLS_X509_SAFE_SNPRINTF;
 
     if (crt->ext_types & MBEDTLS_X509_EXT_BASIC_CONSTRAINTS) {
@@ -26143,11 +26821,11 @@ static int x509_crt_verify_chain(
             return 0;
         }
 
-        if (x509_profile_check_md_alg(profile, child->sig_md) != 0) {
+        if (mbedtls_x509_profile_check_md_alg(profile, child->sig_md) != 0) {
             *flags |= MBEDTLS_X509_BADCERT_BAD_MD;
         }
 
-        if (x509_profile_check_pk_alg(profile, child->sig_pk) != 0) {
+        if (mbedtls_x509_profile_check_pk_alg(profile, child->sig_pk) != 0) {
             *flags |= MBEDTLS_X509_BADCERT_BAD_PK;
         }
 
@@ -26250,20 +26928,15 @@ static int x509_inet_pton_ipv6(const char *src, void *dst)
                 break;
             } else if (*p == '.') {
 
-                if ((nonzero_groups == 0 && zero_group_start == -1) ||
+                if ((nonzero_groups < 6 && zero_group_start == -1) ||
                     nonzero_groups >= 7) {
                     break;
                 }
 
-                int steps = 4;
                 do {
                     p--;
-                    steps--;
-                } while (*p != ':' && steps > 0);
+                } while (*p != ':');
 
-                if (*p != ':') {
-                    break;
-                }
                 p++;
                 nonzero_groups--;
                 if (x509_inet_pton_ipv4((const char *) p,
@@ -26377,8 +27050,8 @@ size_t mbedtls_x509_crt_parse_cn_inet_pton(const char *cn, void *dst)
             : x509_inet_pton_ipv6(cn, dst) == 0 ? 16 : 0;
 }
 
-static int x509_crt_check_cn(const mbedtls_x509_buf *name,
-                             const char *cn, size_t cn_len)
+static int x509_crt_check_dns_name(const mbedtls_x509_buf *name,
+                                   const char *cn, size_t cn_len)
 {
 
     if (name->len == cn_len &&
@@ -26386,106 +27059,149 @@ static int x509_crt_check_cn(const mbedtls_x509_buf *name,
         return 0;
     }
 
-    if (x509_check_wildcard(cn, name) == 0) {
+    if (x509_check_dns_wildcard(cn, cn_len, name) == 0) {
         return 0;
     }
 
     return -1;
 }
 
-static int x509_crt_check_san_ip(const mbedtls_x509_sequence *san,
-                                 const char *cn, size_t cn_len)
-{
-    uint32_t ip[4];
-    cn_len = mbedtls_x509_crt_parse_cn_inet_pton(cn, ip);
-    if (cn_len == 0) {
-        return -1;
-    }
-
-    for (const mbedtls_x509_sequence *cur = san; cur != NULL; cur = cur->next) {
-        const unsigned char san_type = (unsigned char) cur->buf.tag &
-                                       MBEDTLS_ASN1_TAG_VALUE_MASK;
-        if (san_type == MBEDTLS_X509_SAN_IP_ADDRESS &&
-            cur->buf.len == cn_len && memcmp(cur->buf.p, ip, cn_len) == 0) {
-            return 0;
-        }
-    }
-
-    return -1;
-}
-
-static int x509_crt_check_san_uri(const mbedtls_x509_sequence *san,
-                                  const char *cn, size_t cn_len)
-{
-    for (const mbedtls_x509_sequence *cur = san; cur != NULL; cur = cur->next) {
-        const unsigned char san_type = (unsigned char) cur->buf.tag &
-                                       MBEDTLS_ASN1_TAG_VALUE_MASK;
-        if (san_type == MBEDTLS_X509_SAN_UNIFORM_RESOURCE_IDENTIFIER &&
-            cur->buf.len == cn_len && memcmp(cur->buf.p, cn, cn_len) == 0) {
-            return 0;
-        }
-    }
-
-    return -1;
-}
-
 static int x509_crt_check_san(const mbedtls_x509_sequence *san,
-                              const char *cn, size_t cn_len)
+                              const char *cn, size_t cn_len, int cn_type)
 {
-    int san_ip = 0;
-    int san_uri = 0;
-
     for (const mbedtls_x509_sequence *cur = san; cur != NULL; cur = cur->next) {
-        switch ((unsigned char) cur->buf.tag & MBEDTLS_ASN1_TAG_VALUE_MASK) {
+
+        int san_type = cur->buf.tag & MBEDTLS_ASN1_TAG_VALUE_MASK;
+        if (san_type != cn_type) {
+            continue;
+        }
+
+        switch (cn_type) {
             case MBEDTLS_X509_SAN_DNS_NAME:
-                if (x509_crt_check_cn(&cur->buf, cn, cn_len) == 0) {
+
+                if (x509_crt_check_dns_name(&cur->buf, cn, cn_len) == 0) {
                     return 0;
                 }
                 break;
             case MBEDTLS_X509_SAN_IP_ADDRESS:
-                san_ip = 1;
-                break;
             case MBEDTLS_X509_SAN_UNIFORM_RESOURCE_IDENTIFIER:
-                san_uri = 1;
+
+                if (cur->buf.len == cn_len &&
+                    memcmp(cur->buf.p, cn, cn_len) == 0) {
+                    return 0;
+                }
                 break;
 
             default:
                 break;
         }
     }
-    if (san_ip) {
-        if (x509_crt_check_san_ip(san, cn, cn_len) == 0) {
-            return 0;
-        }
+
+    return -1;
+}
+
+static int x509_cn_looks_like_uri(const char *cn)
+{
+    const char *end = strchr(cn, ':');
+    if (end == NULL || end == cn) {
+        return 0;
     }
-    if (san_uri) {
-        if (x509_crt_check_san_uri(san, cn, cn_len) == 0) {
+
+    for (const char *p = cn; p < end; p++) {
+        if (!((*p >= 'a' && *p <= 'z') ||
+              (*p >= 'A' && *p <= 'Z') ||
+              (*p >= '0' && *p <= '9') ||
+              *p == '+' || *p == '-' || *p == '.')) {
             return 0;
         }
     }
 
-    return -1;
+    return 1;
+}
+
+static int x509_cn_looks_like_dns(const char *cn, int compat_mode)
+{
+    if (*cn == '\0') {
+        return 0;
+    }
+
+    for (const char *p = cn; *p != '\0'; p++) {
+
+        if ((*p >= 'a' && *p <= 'z') ||
+            (*p >= 'A' && *p <= 'Z') ||
+            (*p >= '0' && *p <= '9') ||
+            *p == '-' || *p == '.') {
+            continue;
+        }
+
+        if (compat_mode == 1 && (*p == '_' || (unsigned char) *p >= 0x80)) {
+            continue;
+        }
+
+        return 0;
+    }
+
+    return 1;
+}
+
+static int x509_crt_infer_name_type(const char *cn, void *ip, size_t *ip_len)
+{
+
+    *ip_len = mbedtls_x509_crt_parse_cn_inet_pton(cn, ip);
+    if (*ip_len != 0) {
+        return MBEDTLS_X509_SAN_IP_ADDRESS;
+    }
+
+    if (x509_cn_looks_like_uri(cn)) {
+        return MBEDTLS_X509_SAN_UNIFORM_RESOURCE_IDENTIFIER;
+    }
+
+    if (x509_cn_looks_like_dns(cn, 0)) {
+        return MBEDTLS_X509_SAN_DNS_NAME;
+    }
+
+    return MBEDTLS_X509_SAN_NONE;
 }
 
 static void x509_crt_verify_name(const mbedtls_x509_crt *crt,
                                  const char *cn,
                                  uint32_t *flags)
 {
-    const mbedtls_x509_name *name;
+
+    uint32_t ip[4];
+    size_t ip_len;
+
+    int name_type = x509_crt_infer_name_type(cn, ip, &ip_len);
     size_t cn_len = strlen(cn);
 
     if (crt->ext_types & MBEDTLS_X509_EXT_SUBJECT_ALT_NAME) {
-        if (x509_crt_check_san(&crt->subject_alt_names, cn, cn_len) == 0) {
+        if (name_type == MBEDTLS_X509_SAN_IP_ADDRESS) {
+            if (x509_crt_check_san(&crt->subject_alt_names,
+                                   (const char *) ip, ip_len, name_type) == 0) {
+                return;
+            }
+        } else if (x509_crt_check_san(&crt->subject_alt_names,
+                                      cn, cn_len, name_type) == 0) {
             return;
         }
-    } else {
+    } else if (name_type == MBEDTLS_X509_SAN_DNS_NAME ||
+               name_type == MBEDTLS_X509_SAN_NONE) {
+        const mbedtls_x509_name *name;
         for (name = &crt->subject; name != NULL; name = name->next) {
-            if (MBEDTLS_OID_CMP(MBEDTLS_OID_AT_CN, &name->oid) == 0 &&
-                x509_crt_check_cn(&name->val, cn, cn_len) == 0) {
+            if (MBEDTLS_OID_CMP(MBEDTLS_OID_AT_CN, &name->oid) != 0) {
+                continue;
+            }
+
+            if (x509_cn_looks_like_dns(cn, 1) &&
+                x509_crt_check_dns_name(&name->val, cn, cn_len) == 0) {
+                return;
+            }
+
+            if (name->val.len == cn_len &&
+                memcmp(name->val.p, cn, cn_len) == 0) {
                 return;
             }
         }
-
     }
 
     *flags |= MBEDTLS_X509_BADCERT_CN_MISMATCH;
@@ -26552,7 +27268,7 @@ static int x509_crt_verify_restartable_ca_cb(mbedtls_x509_crt *crt,
 
     pk_type = mbedtls_pk_get_type(&crt->pk);
 
-    if (x509_profile_check_pk_alg(profile, pk_type) != 0) {
+    if (mbedtls_x509_profile_check_pk_alg(profile, pk_type) != 0) {
         ee_flags |= MBEDTLS_X509_BADCERT_BAD_PK;
     }
 
@@ -27135,6 +27851,7 @@ const mbedtls_ssl_ciphersuite_t *mbedtls_ssl_ciphersuite_from_id(int ciphersuite
 #define MBEDTLS_SSL_ALERT_MSG_INTERNAL_ERROR        80
 #define MBEDTLS_SSL_ALERT_MSG_NO_RENEGOTIATION     100
 #define MBEDTLS_SSL_ALERT_MSG_UNSUPPORTED_EXT      110
+#define MBEDTLS_SSL_ALERT_MSG_UNRECOGNIZED_NAME    112
 
 #define MBEDTLS_SSL_HS_HELLO_REQUEST            0
 #define MBEDTLS_SSL_HS_CLIENT_HELLO             1
@@ -27159,6 +27876,8 @@ const mbedtls_ssl_ciphersuite_t *mbedtls_ssl_ciphersuite_from_id(int ciphersuite
 #define MBEDTLS_TLS_EXT_EXTENDED_MASTER_SECRET  0x0017
 
 #define MBEDTLS_TLS_EXT_RENEGOTIATION_INFO      0xFF01
+#define MBEDTLS_SSL_TLS1_2_MASTER_SECRET_LEN 48
+#define MBEDTLS_SSL_SESSION_SECRET_LEN MBEDTLS_SSL_TLS1_2_MASTER_SECRET_LEN
 
 union mbedtls_ssl_premaster_secret {
     unsigned char dummy;
@@ -27259,7 +27978,8 @@ struct mbedtls_ssl_session {
     int ciphersuite;
     size_t id_len;
     unsigned char id[32];
-    unsigned char master[48];
+
+    unsigned char secret[MBEDTLS_SSL_SESSION_SECRET_LEN];
 
     mbedtls_x509_crt *peer_cert;
     uint32_t verify_result;
@@ -28521,6 +29241,19 @@ static inline int mbedtls_ssl_ciphersuite_uses_server_signature(
 #define MBEDTLS_CLIENT_HELLO_RANDOM_LEN 32
 #define MBEDTLS_SERVER_HELLO_RANDOM_LEN 32
 
+static inline unsigned mbedtls_ssl_get_in_hsfraglen(const mbedtls_ssl_context *ssl)
+{
+    return ssl->badmac_seen_or_in_hsfraglen;
+}
+
+MBEDTLS_CHECK_RETURN_CRITICAL
+static inline int mbedtls_ssl_set_in_hsfraglen(mbedtls_ssl_context *ssl,
+                                               unsigned in_hsfraglen)
+{
+    ssl->badmac_seen_or_in_hsfraglen = in_hsfraglen;
+    return 0;
+}
+
 static inline int mbedtls_ssl_chk_buf_ptr(const uint8_t *cur,
                                           const uint8_t *end, size_t need)
 {
@@ -28551,6 +29284,17 @@ typedef int  mbedtls_ssl_tls_prf_cb(const unsigned char *secret, size_t slen,
                                     const char *label,
                                     const unsigned char *random, size_t rlen,
                                     unsigned char *dstbuf, size_t dlen);
+
+typedef enum {
+    MBEDTLS_SSL_TLS1_2_KEY_SCHEDULING_STAGE_NONE = 0,
+    MBEDTLS_SSL_TLS1_2_KEY_SCHEDULING_STAGE_TRAFFIC_KEYS,
+} mbedtls_ssl_tls12_key_scheduling_stage;
+
+typedef enum {
+    MBEDTLS_SSL_TLS1_2_KEY_SCHEDULE_INPUT_NONE = 0,
+    MBEDTLS_SSL_TLS1_2_KEY_SCHEDULE_INPUT_KEY_EXCHANGE = 1 << 0,
+    MBEDTLS_SSL_TLS1_2_KEY_SCHEDULE_INPUT_RESUMPTION = 1 << 1,
+} mbedtls_ssl_tls12_key_schedule_input;
 
 struct mbedtls_ssl_handshake_params {
 
@@ -28641,6 +29385,10 @@ struct mbedtls_ssl_handshake_params {
 
     size_t pmslen;
 
+    mbedtls_ssl_tls12_key_scheduling_stage
+        tls12_key_scheduling_stage_completed;
+    unsigned char tls12_key_schedule_inputs;
+
     const unsigned char *sni_name;
     size_t sni_name_len;
     const mbedtls_x509_crt *dn_hints;
@@ -28706,6 +29454,9 @@ int mbedtls_ssl_tls12_write_client_hello_exts(mbedtls_ssl_context *ssl,
 void mbedtls_ssl_transform_free(mbedtls_ssl_transform *transform);
 
 void mbedtls_ssl_handshake_free(mbedtls_ssl_context *ssl);
+
+MBEDTLS_CHECK_RETURN_CRITICAL
+int mbedtls_ssl_handshake_init(mbedtls_ssl_context *ssl);
 
 MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_handshake_client_step(mbedtls_ssl_context *ssl);
@@ -29084,6 +29835,14 @@ mbedtls_ssl_mode_t mbedtls_ssl_get_mode_from_transform(
 mbedtls_ssl_mode_t mbedtls_ssl_get_mode_from_ciphersuite(
     int encrypt_then_mac,
     const mbedtls_ssl_ciphersuite_t *suite);
+
+MBEDTLS_CHECK_RETURN_CRITICAL
+int mbedtls_ssl_parse_server_name_ext(mbedtls_ssl_context *ssl,
+                                      const unsigned char *buf,
+                                      const unsigned char *end);
+
+MBEDTLS_CHECK_RETURN_CRITICAL
+int mbedtls_ssl_call_sni_callback(mbedtls_ssl_context *ssl);
 
 MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_validate_ciphersuite(
@@ -30680,7 +31439,8 @@ static uint32_t ssl_get_hs_total_len(mbedtls_ssl_context const *ssl)
 
 int mbedtls_ssl_prepare_handshake_record(mbedtls_ssl_context *ssl)
 {
-    if (ssl->badmac_seen_or_in_hsfraglen == 0) {
+
+    if (mbedtls_ssl_get_in_hsfraglen(ssl) == 0) {
 
         if (ssl->in_msglen < mbedtls_ssl_hs_hdr_len(ssl)) {
             MBEDTLS_SSL_DEBUG_MSG(1, ("handshake message too short: %" MBEDTLS_PRINTF_SIZET,
@@ -30709,9 +31469,10 @@ int mbedtls_ssl_prepare_handshake_record(mbedtls_ssl_context *ssl)
             ssl->in_buf + MBEDTLS_SSL_SEQUENCE_NUMBER_LEN;
         unsigned char *const payload_start =
             reassembled_record_start + mbedtls_ssl_in_hdr_len(ssl);
-        unsigned char *payload_end = payload_start + ssl->badmac_seen_or_in_hsfraglen;
+        unsigned in_hsfraglen = mbedtls_ssl_get_in_hsfraglen(ssl);
+        unsigned char *payload_end = payload_start + in_hsfraglen;
 
-        const size_t hs_remain = ssl->in_hslen - ssl->badmac_seen_or_in_hsfraglen;
+        const size_t hs_remain = ssl->in_hslen - in_hsfraglen;
 
         const size_t hs_this_fragment_len =
             ssl->in_msglen > hs_remain ? hs_remain : ssl->in_msglen;
@@ -30720,15 +31481,12 @@ int mbedtls_ssl_prepare_handshake_record(mbedtls_ssl_context *ssl)
         MBEDTLS_SSL_DEBUG_MSG(3,
                               ("%s handshake fragment: %" MBEDTLS_PRINTF_SIZET
                                ", %u..%u of %" MBEDTLS_PRINTF_SIZET,
-                               (ssl->badmac_seen_or_in_hsfraglen != 0 ?
-                                "subsequent" :
-                                hs_this_fragment_len == ssl->in_hslen ?
-                                "sole" :
+                               (in_hsfraglen != 0 ? "subsequent" :
+                                hs_this_fragment_len == ssl->in_hslen ? "sole" :
                                 "initial"),
                                ssl->in_msglen,
-                               ssl->badmac_seen_or_in_hsfraglen,
-                               ssl->badmac_seen_or_in_hsfraglen +
-                               (unsigned) hs_this_fragment_len,
+                               in_hsfraglen,
+                               in_hsfraglen + (unsigned) hs_this_fragment_len,
                                ssl->in_hslen));
 
         size_t const in_buf_len = MBEDTLS_SSL_IN_BUFFER_LEN;
@@ -30744,20 +31502,25 @@ int mbedtls_ssl_prepare_handshake_record(mbedtls_ssl_context *ssl)
         }
         memmove(payload_end, ssl->in_msg, ssl->in_msglen);
 
-        ssl->badmac_seen_or_in_hsfraglen += (unsigned) ssl->in_msglen;
+        in_hsfraglen += (unsigned) ssl->in_msglen;
         payload_end += ssl->in_msglen;
 
-        if (ssl->badmac_seen_or_in_hsfraglen < ssl->in_hslen) {
+        if (in_hsfraglen < ssl->in_hslen) {
             MBEDTLS_SSL_DEBUG_MSG(3, ("Prepare: waiting for more handshake fragments "
                                       "%u/%" MBEDTLS_PRINTF_SIZET,
-                                      ssl->badmac_seen_or_in_hsfraglen, ssl->in_hslen));
+                                      in_hsfraglen, ssl->in_hslen));
             ssl->in_hdr = payload_end;
             ssl->in_msglen = 0;
+            if (mbedtls_ssl_set_in_hsfraglen(ssl, in_hsfraglen) != 0) {
+                return MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+            }
             mbedtls_ssl_update_in_pointers(ssl);
             return MBEDTLS_ERR_SSL_CONTINUE_PROCESSING;
         } else {
-            ssl->in_msglen = ssl->badmac_seen_or_in_hsfraglen;
-            ssl->badmac_seen_or_in_hsfraglen = 0;
+            ssl->in_msglen = in_hsfraglen;
+            if (mbedtls_ssl_set_in_hsfraglen(ssl, 0) != 0) {
+                return MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+            }
             ssl->in_hdr = reassembled_record_start;
             mbedtls_ssl_update_in_pointers(ssl);
 
@@ -30845,7 +31608,7 @@ static int ssl_parse_record_header(mbedtls_ssl_context const *ssl,
                               (
                                   "datagram of length %u too small to hold DTLS record header of length %u",
                                   (unsigned) len,
-                                  (unsigned) (rec_hdr_len_len + rec_hdr_len_len)));
+                                  (unsigned) (rec_hdr_len_offset + rec_hdr_len_len)));
         return MBEDTLS_ERR_SSL_INVALID_RECORD;
     }
 
@@ -31045,11 +31808,11 @@ static int ssl_consume_current_message(mbedtls_ssl_context *ssl)
             return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
         }
 
-        if (ssl->badmac_seen_or_in_hsfraglen != 0) {
+        if (mbedtls_ssl_get_in_hsfraglen(ssl) != 0) {
 
             MBEDTLS_SSL_DEBUG_MSG(3, ("Consume: waiting for more handshake fragments "
                                       "%u/%" MBEDTLS_PRINTF_SIZET,
-                                      ssl->badmac_seen_or_in_hsfraglen, ssl->in_hslen));
+                                      mbedtls_ssl_get_in_hsfraglen(ssl), ssl->in_hslen));
             return 0;
         }
 
@@ -31136,10 +31899,8 @@ static int ssl_get_next_record(mbedtls_ssl_context *ssl)
 
     ssl->in_msgtype = rec.type;
 
-    ssl->in_hdr[0] = rec.type;
     ssl->in_msg    = rec.buf + rec.data_offset;
     ssl->in_msglen = rec.data_len;
-    MBEDTLS_PUT_UINT16_BE(rec.data_len, ssl->in_len, 0);
 
     return 0;
 }
@@ -31148,8 +31909,7 @@ int mbedtls_ssl_handle_message_type(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
 
-    if (ssl->conf->transport == MBEDTLS_SSL_TRANSPORT_STREAM &&
-        ssl->badmac_seen_or_in_hsfraglen != 0 &&
+    if (mbedtls_ssl_get_in_hsfraglen(ssl) != 0 &&
         ssl->in_msgtype != MBEDTLS_SSL_MSG_HANDSHAKE) {
         MBEDTLS_SSL_DEBUG_MSG(1, ("non-handshake message in the middle"
                                   " of a fragmented handshake message"));
@@ -31674,7 +32434,8 @@ typedef int ssl_tls_prf_t(const unsigned char *, size_t, const char *,
 MBEDTLS_CHECK_RETURN_CRITICAL
 static int ssl_tls12_populate_transform(mbedtls_ssl_transform *transform,
                                         int ciphersuite,
-                                        const unsigned char master[48],
+                                        const unsigned char master[
+                                            MBEDTLS_SSL_TLS1_2_MASTER_SECRET_LEN],
                                         int encrypt_then_mac,
                                         ssl_tls_prf_t tls_prf,
                                         const unsigned char randbytes[64],
@@ -31830,10 +32591,12 @@ void mbedtls_ssl_transform_init(mbedtls_ssl_transform *transform)
 void mbedtls_ssl_session_init(mbedtls_ssl_session *session)
 {
     memset(session, 0, sizeof(mbedtls_ssl_session));
+
+    session->verify_result = 0xFFFFFFFF;
 }
 
 MBEDTLS_CHECK_RETURN_CRITICAL
-static int ssl_handshake_init(mbedtls_ssl_context *ssl)
+int mbedtls_ssl_handshake_init(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
 
@@ -32040,7 +32803,7 @@ int mbedtls_ssl_setup(mbedtls_ssl_context *ssl,
     mbedtls_ssl_reset_in_pointers(ssl);
     mbedtls_ssl_reset_out_pointers(ssl);
 
-    if ((ret = ssl_handshake_init(ssl)) != 0) {
+    if ((ret = mbedtls_ssl_handshake_init(ssl)) != 0) {
         goto error;
     }
 
@@ -32451,6 +33214,8 @@ void mbedtls_ssl_session_free(mbedtls_ssl_session *session)
     ssl_clear_peer_cert(session);
 
     mbedtls_platform_zeroize(session, sizeof(mbedtls_ssl_session));
+
+    session->verify_result = 0xFFFFFFFF;
 }
 
 void mbedtls_ssl_free(mbedtls_ssl_context *ssl)
@@ -33032,10 +33797,25 @@ static int ssl_compute_master(mbedtls_ssl_handshake_params *handshake,
 int mbedtls_ssl_derive_keys(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    unsigned char required_input;
     const mbedtls_ssl_ciphersuite_t * const ciphersuite_info =
         ssl->handshake->ciphersuite_info;
 
     MBEDTLS_SSL_DEBUG_MSG(2, ("=> derive keys"));
+
+    if (ssl->handshake->tls12_key_scheduling_stage_completed !=
+        MBEDTLS_SSL_TLS1_2_KEY_SCHEDULING_STAGE_NONE) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("invalid TLS 1.2 key schedule transition"));
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+
+    required_input = ssl->handshake->resume != 0 ?
+                     MBEDTLS_SSL_TLS1_2_KEY_SCHEDULE_INPUT_RESUMPTION :
+                     MBEDTLS_SSL_TLS1_2_KEY_SCHEDULE_INPUT_KEY_EXCHANGE;
+    if (ssl->handshake->tls12_key_schedule_inputs != required_input) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("invalid TLS 1.2 key schedule input"));
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
 
     ret = ssl_set_handshake_prfs(ssl->handshake,
                                  (mbedtls_md_type_t) ciphersuite_info->mac);
@@ -33045,7 +33825,7 @@ int mbedtls_ssl_derive_keys(mbedtls_ssl_context *ssl)
     }
 
     ret = ssl_compute_master(ssl->handshake,
-                             ssl->session_negotiate->master,
+                             ssl->session_negotiate->secret,
                              ssl);
     if (ret != 0) {
         MBEDTLS_SSL_DEBUG_RET(1, "ssl_compute_master", ret);
@@ -33062,7 +33842,7 @@ int mbedtls_ssl_derive_keys(mbedtls_ssl_context *ssl)
 
     ret = ssl_tls12_populate_transform(ssl->transform_negotiate,
                                        ssl->session_negotiate->ciphersuite,
-                                       ssl->session_negotiate->master,
+                                       ssl->session_negotiate->secret,
                                        ssl->session_negotiate->encrypt_then_mac,
                                        ssl->handshake->tls_prf,
                                        ssl->handshake->randbytes,
@@ -33073,6 +33853,9 @@ int mbedtls_ssl_derive_keys(mbedtls_ssl_context *ssl)
         MBEDTLS_SSL_DEBUG_RET(1, "ssl_tls12_populate_transform", ret);
         return ret;
     }
+
+    ssl->handshake->tls12_key_scheduling_stage_completed =
+        MBEDTLS_SSL_TLS1_2_KEY_SCHEDULING_STAGE_TRAFFIC_KEYS;
 
     mbedtls_platform_zeroize(ssl->handshake->randbytes,
                              sizeof(ssl->handshake->randbytes));
@@ -33311,6 +34094,7 @@ static int ssl_parse_certificate_coordinate(mbedtls_ssl_context *ssl,
         ssl->handshake->ciphersuite_info;
 
     if (!mbedtls_ssl_ciphersuite_uses_srv_cert(ciphersuite_info)) {
+        ssl->session_negotiate->verify_result = 0;
         return SSL_CERTIFICATE_SKIP;
     }
 
@@ -33426,7 +34210,8 @@ static int ssl_calc_finished_tls_generic(mbedtls_ssl_context *ssl, void *ctx,
 
     MBEDTLS_SSL_DEBUG_BUF(4, "finished output", padbuf, hlen);
 
-    ssl->handshake->tls_prf(session->master, 48, sender,
+    ssl->handshake->tls_prf(session->secret,
+                            MBEDTLS_SSL_TLS1_2_MASTER_SECRET_LEN, sender,
                             padbuf, hlen, buf, len);
 
     MBEDTLS_SSL_DEBUG_BUF(3, "calc finished result", buf, len);
@@ -33480,8 +34265,6 @@ void mbedtls_ssl_handshake_wrapup_free_hs_transform(mbedtls_ssl_context *ssl)
 
 void mbedtls_ssl_handshake_wrapup(mbedtls_ssl_context *ssl)
 {
-    int resume = ssl->handshake->resume;
-
     MBEDTLS_SSL_DEBUG_MSG(3, ("=> handshake wrapup"));
 
     if (ssl->session) {
@@ -33494,17 +34277,6 @@ void mbedtls_ssl_handshake_wrapup(mbedtls_ssl_context *ssl)
     }
     ssl->session = ssl->session_negotiate;
     ssl->session_negotiate = NULL;
-
-    if (ssl->conf->f_set_cache != NULL &&
-        ssl->session->id_len != 0 &&
-        resume == 0) {
-        if (ssl->conf->f_set_cache(ssl->conf->p_cache,
-                                   ssl->session->id,
-                                   ssl->session->id_len,
-                                   ssl->session) != 0) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("cache did not store session"));
-        }
-    }
 
     mbedtls_ssl_handshake_wrapup_free_hs_transform(ssl);
 
@@ -33642,7 +34414,8 @@ static mbedtls_tls_prf_types tls_prf_get_type(mbedtls_ssl_tls_prf_cb *tls_prf)
 MBEDTLS_CHECK_RETURN_CRITICAL
 static int ssl_tls12_populate_transform(mbedtls_ssl_transform *transform,
                                         int ciphersuite,
-                                        const unsigned char master[48],
+                                        const unsigned char master[
+                                            MBEDTLS_SSL_TLS1_2_MASTER_SECRET_LEN],
                                         int encrypt_then_mac,
                                         ssl_tls_prf_t tls_prf,
                                         const unsigned char randbytes[64],
@@ -33697,7 +34470,8 @@ static int ssl_tls12_populate_transform(mbedtls_ssl_transform *transform,
         return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
     }
 
-    ret = tls_prf(master, 48, "key expansion", randbytes, 64, keyblk, 256);
+    ret = tls_prf(master, MBEDTLS_SSL_TLS1_2_MASTER_SECRET_LEN, "key expansion",
+                  randbytes, 64, keyblk, 256);
     if (ret != 0) {
         MBEDTLS_SSL_DEBUG_RET(1, "prf", ret);
         return ret;
@@ -33705,7 +34479,8 @@ static int ssl_tls12_populate_transform(mbedtls_ssl_transform *transform,
 
     MBEDTLS_SSL_DEBUG_MSG(3, ("ciphersuite = %s",
                               mbedtls_ssl_get_ciphersuite_name(ciphersuite)));
-    MBEDTLS_SSL_DEBUG_BUF(3, "master secret", master, 48);
+    MBEDTLS_SSL_DEBUG_BUF(3, "master secret", master,
+                          MBEDTLS_SSL_TLS1_2_MASTER_SECRET_LEN);
     MBEDTLS_SSL_DEBUG_BUF(4, "random bytes", randbytes, 64);
     MBEDTLS_SSL_DEBUG_BUF(4, "key block", keyblk, 256);
 
@@ -33804,7 +34579,7 @@ static int ssl_tls12_populate_transform(mbedtls_ssl_transform *transform,
     if (ssl->f_export_keys != NULL) {
         ssl->f_export_keys(ssl->p_export_keys,
                            MBEDTLS_SSL_KEY_EXPORT_TLS12_MASTER_SECRET,
-                           master, 48,
+                           master, MBEDTLS_SSL_TLS1_2_MASTER_SECRET_LEN,
                            randbytes + 32,
                            randbytes,
                            tls_prf_get_type(tls_prf));
@@ -34078,6 +34853,7 @@ int mbedtls_ssl_verify_certificate(mbedtls_ssl_context *ssl,
                                    void *rs_ctx)
 {
     if (authmode == MBEDTLS_SSL_VERIFY_NONE) {
+        ssl->session_negotiate->verify_result = 0;
         return 0;
     }
 
@@ -34883,6 +35659,7 @@ static int ssl_parse_server_hello(mbedtls_ssl_context *ssl)
     int ret, i;
     size_t n;
     size_t ext_len;
+    mbedtls_ssl_protocol_version server_version;
     unsigned char *buf, *ext;
     unsigned char comp;
     int handshake_failure = 0;
@@ -34919,25 +35696,27 @@ static int ssl_parse_server_hello(mbedtls_ssl_context *ssl)
     buf += mbedtls_ssl_hs_hdr_len(ssl);
 
     MBEDTLS_SSL_DEBUG_BUF(3, "server hello, version", buf, 2);
-    ssl->tls_version = (mbedtls_ssl_protocol_version) mbedtls_ssl_read_version(buf,
-                                                                               ssl->conf->transport);
-    ssl->session_negotiate->tls_version = ssl->tls_version;
-    ssl->session_negotiate->endpoint = ssl->conf->endpoint;
+    server_version = (mbedtls_ssl_protocol_version) mbedtls_ssl_read_version(
+        buf, ssl->conf->transport);
 
-    if (ssl->tls_version < ssl->conf->min_tls_version ||
-        ssl->tls_version > ssl->conf->max_tls_version) {
-        MBEDTLS_SSL_DEBUG_MSG(1,
-                              (
-                                  "server version out of bounds -  min: [0x%x], server: [0x%x], max: [0x%x]",
-                                  (unsigned) ssl->conf->min_tls_version,
-                                  (unsigned) ssl->tls_version,
-                                  (unsigned) ssl->conf->max_tls_version));
+    if (server_version != MBEDTLS_SSL_VERSION_TLS1_2) {
+        MBEDTLS_SSL_DEBUG_MSG(
+            1,
+            ("ServerHello legacy_version is not TLS 1.2 - legacy_version: [0x%x]",
+             (unsigned) server_version));
 
+        if (server_version < MBEDTLS_SSL_VERSION_TLS1_2) {
+            ssl->tls_version = server_version;
+        }
         mbedtls_ssl_send_alert_message(ssl, MBEDTLS_SSL_ALERT_LEVEL_FATAL,
                                        MBEDTLS_SSL_ALERT_MSG_PROTOCOL_VERSION);
 
+        ssl->tls_version = MBEDTLS_SSL_VERSION_TLS1_2;
         return MBEDTLS_ERR_SSL_BAD_PROTOCOL_VERSION;
     }
+
+    ssl->session_negotiate->tls_version = MBEDTLS_SSL_VERSION_TLS1_2;
+    ssl->session_negotiate->endpoint = MBEDTLS_SSL_IS_CLIENT;
 
     MBEDTLS_SSL_DEBUG_MSG(3, ("server hello, current time: %lu",
                               ((unsigned long) buf[2] << 24) |
@@ -35018,6 +35797,8 @@ static int ssl_parse_server_hello(mbedtls_ssl_context *ssl)
         ssl->session_negotiate->id_len = n;
         memcpy(ssl->session_negotiate->id, buf + 35, n);
     } else {
+        ssl->handshake->tls12_key_schedule_inputs |=
+            MBEDTLS_SSL_TLS1_2_KEY_SCHEDULE_INPUT_RESUMPTION;
         mbedtls_ssl_handshake_set_state(ssl, MBEDTLS_SSL_SERVER_CHANGE_CIPHER_SPEC);
     }
 
@@ -35225,6 +36006,42 @@ static int ssl_parse_server_ecdh_params(mbedtls_ssl_context *ssl,
 }
 
 MBEDTLS_CHECK_RETURN_CRITICAL
+static int ssl_parse_signature_algorithm(mbedtls_ssl_context *ssl,
+                                         uint16_t sig_alg,
+                                         mbedtls_md_type_t *md_alg,
+                                         mbedtls_pk_type_t *pk_alg)
+{
+    if (mbedtls_ssl_get_pk_type_and_md_alg_from_sig_alg(sig_alg, pk_alg, md_alg) != 0) {
+        MBEDTLS_SSL_DEBUG_MSG(1,
+                              ("Server used unsupported %s signature algorithm",
+                               mbedtls_ssl_sig_alg_to_str(sig_alg)));
+        return MBEDTLS_SSL_ALERT_MSG_ILLEGAL_PARAMETER;
+    }
+
+    if (!mbedtls_ssl_sig_alg_is_supported(ssl, sig_alg)) {
+        switch (sig_alg) {
+            default:
+                MBEDTLS_SSL_DEBUG_MSG(1,
+                                      ("Server used unsupported %s signature algorithm",
+                                       mbedtls_ssl_sig_alg_to_str(sig_alg)));
+                return MBEDTLS_SSL_ALERT_MSG_ILLEGAL_PARAMETER;
+        }
+    }
+
+    if (!mbedtls_ssl_sig_alg_is_offered(ssl, sig_alg)) {
+        MBEDTLS_SSL_DEBUG_MSG(1,
+                              ("Server used the signature algorithm %s that was not offered",
+                               mbedtls_ssl_sig_alg_to_str(sig_alg)));
+        return MBEDTLS_SSL_ALERT_MSG_ILLEGAL_PARAMETER;
+    }
+
+    MBEDTLS_SSL_DEBUG_MSG(2, ("Server used the signature algorithm %s",
+                              mbedtls_ssl_sig_alg_to_str(sig_alg)));
+
+    return 0;
+}
+
+MBEDTLS_CHECK_RETURN_CRITICAL
 static int ssl_parse_server_key_exchange(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -35297,7 +36114,6 @@ static int ssl_parse_server_key_exchange(mbedtls_ssl_context *ssl)
         unsigned char *params = ssl->in_msg + mbedtls_ssl_hs_hdr_len(ssl);
         size_t params_len = (size_t) (p - params);
         void *rs_ctx = NULL;
-        uint16_t sig_alg;
 
         mbedtls_pk_context *peer_pk;
 
@@ -35309,11 +36125,8 @@ static int ssl_parse_server_key_exchange(mbedtls_ssl_context *ssl)
         peer_pk = &ssl->session_negotiate->peer_cert->pk;
 
         MBEDTLS_SSL_CHK_BUF_READ_PTR(p, end, 2);
-        sig_alg = MBEDTLS_GET_UINT16_BE(p, 0);
-        if (mbedtls_ssl_get_pk_type_and_md_alg_from_sig_alg(
-                sig_alg, &pk_alg, &md_alg) != 0 &&
-            !mbedtls_ssl_sig_alg_is_offered(ssl, sig_alg) &&
-            !mbedtls_ssl_sig_alg_is_supported(ssl, sig_alg)) {
+        uint16_t sig_alg = MBEDTLS_GET_UINT16_BE(p, 0);
+        if (ssl_parse_signature_algorithm(ssl, sig_alg, &md_alg, &pk_alg) != 0) {
             MBEDTLS_SSL_DEBUG_MSG(1,
                                   ("bad server key exchange message"));
             mbedtls_ssl_send_alert_message(
@@ -35454,7 +36267,7 @@ static int ssl_parse_certificate_request(mbedtls_ssl_context *ssl)
 
     buf = ssl->in_msg;
 
-    if (ssl->in_hslen <= mbedtls_ssl_hs_hdr_len(ssl)) {
+    if (ssl->in_hslen < mbedtls_ssl_hs_hdr_len(ssl) + 1) {
         MBEDTLS_SSL_DEBUG_MSG(1, ("bad certificate request message"));
         mbedtls_ssl_send_alert_message(ssl, MBEDTLS_SSL_ALERT_LEVEL_FATAL,
                                        MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR);
@@ -35463,7 +36276,7 @@ static int ssl_parse_certificate_request(mbedtls_ssl_context *ssl)
     cert_type_len = buf[mbedtls_ssl_hs_hdr_len(ssl)];
     n = cert_type_len;
 
-    if (ssl->in_hslen <= mbedtls_ssl_hs_hdr_len(ssl) + 2 + n) {
+    if (ssl->in_hslen < mbedtls_ssl_hs_hdr_len(ssl) + 1 + n + 2) {
         MBEDTLS_SSL_DEBUG_MSG(1, ("bad certificate request message"));
         mbedtls_ssl_send_alert_message(ssl, MBEDTLS_SSL_ALERT_LEVEL_FATAL,
                                        MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR);
@@ -35472,7 +36285,8 @@ static int ssl_parse_certificate_request(mbedtls_ssl_context *ssl)
 
     sig_alg_len = MBEDTLS_GET_UINT16_BE(buf, mbedtls_ssl_hs_hdr_len(ssl) + 1 + n);
 
-    if (ssl->in_hslen <= mbedtls_ssl_hs_hdr_len(ssl) + 3 + n + sig_alg_len) {
+    if (sig_alg_len % 2 != 0 ||
+        ssl->in_hslen < mbedtls_ssl_hs_hdr_len(ssl) + 1 + n + 2 + sig_alg_len + 2) {
         MBEDTLS_SSL_DEBUG_MSG(1, ("bad certificate request message"));
         mbedtls_ssl_send_alert_message(
             ssl,
@@ -35597,7 +36411,7 @@ static int ssl_write_client_key_exchange(mbedtls_ssl_context *ssl)
         if ((ret = mbedtls_ecdh_calc_secret(&ssl->handshake->ecdh_ctx,
                                             &ssl->handshake->pmslen,
                                             ssl->handshake->premaster,
-                                            MBEDTLS_MPI_MAX_SIZE,
+                                            MBEDTLS_PREMASTER_SIZE,
                                             ssl->conf->f_rng, ssl->conf->p_rng)) != 0) {
             MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ecdh_calc_secret", ret);
             return ret;
@@ -35612,6 +36426,9 @@ static int ssl_write_client_key_exchange(mbedtls_ssl_context *ssl)
         MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
         return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
     }
+
+    ssl->handshake->tls12_key_schedule_inputs |=
+        MBEDTLS_SSL_TLS1_2_KEY_SCHEDULE_INPUT_KEY_EXCHANGE;
 
     ssl->out_msglen  = header_len + content_len;
     ssl->out_msgtype = MBEDTLS_SSL_MSG_HANDSHAKE;
@@ -35764,6 +36581,10 @@ int mbedtls_ssl_handshake_client_step(mbedtls_ssl_context *ssl)
             break;
 
         case MBEDTLS_SSL_CLIENT_FINISHED:
+            if (ssl->handshake->tls12_key_scheduling_stage_completed !=
+                MBEDTLS_SSL_TLS1_2_KEY_SCHEDULING_STAGE_TRAFFIC_KEYS) {
+                return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+            }
             ret = mbedtls_ssl_write_finished(ssl);
             break;
 
@@ -35772,6 +36593,10 @@ int mbedtls_ssl_handshake_client_step(mbedtls_ssl_context *ssl)
             break;
 
         case MBEDTLS_SSL_SERVER_FINISHED:
+            if (ssl->handshake->tls12_key_scheduling_stage_completed !=
+                MBEDTLS_SSL_TLS1_2_KEY_SCHEDULING_STAGE_TRAFFIC_KEYS) {
+                return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+            }
             ret = mbedtls_ssl_parse_finished(ssl);
             break;
 
@@ -35781,6 +36606,10 @@ int mbedtls_ssl_handshake_client_step(mbedtls_ssl_context *ssl)
             break;
 
         case MBEDTLS_SSL_HANDSHAKE_WRAPUP:
+            if (ssl->handshake->tls12_key_scheduling_stage_completed !=
+                MBEDTLS_SSL_TLS1_2_KEY_SCHEDULING_STAGE_TRAFFIC_KEYS) {
+                return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+            }
             mbedtls_ssl_handshake_wrapup(ssl);
             break;
 
@@ -35793,6 +36622,7 @@ int mbedtls_ssl_handshake_client_step(mbedtls_ssl_context *ssl)
 }
 
 /* ==================== END MBEDTLS AMALGAMATION ==================== */
+#endif // USE_OPENSSL
 
 /* everything below is in namespace postami, so that the client can be
  * embedded in another program without name clashes */
@@ -36392,8 +37222,195 @@ static sock_t tcp_connect(const std::string &host, int port, int timeout_ms)
 /* connection: plain TCP, upgraded to TLS                                   */
 /* ======================================================================== */
 
-#define POSTAMI_ERR_IO   (-0x004C)   /* same value as MBEDTLS_ERR_NET_RECV_FAILED */
+#ifdef ZPAQOPENSSL
+/* 66.8h: the TLS of OpenSSL 3 (or later), in place of Mbed TLS: with -openssl, or always with -DUSE_OPENSSL.
+ * OSSL(f) is the function f: the linked one with -DUSE_OPENSSL, else the one of the library loaded at run time
+ * (as libsodium: no header of OpenSSL wanted to compile, nothing linked, nothing loaded without -openssl) */
+#ifdef USE_OPENSSL
+#define OSSL(f) f
+static void ossl_pronto() {}
+#else
+typedef struct ssl_ctx_st SSL_CTX;
+typedef struct ssl_st SSL;
+typedef struct ssl_method_st SSL_METHOD;
+typedef struct bio_st BIO;
+typedef struct bio_method_st BIO_METHOD;
+typedef struct x509_st X509;
+typedef struct X509_name_st X509_NAME;
+typedef struct X509_VERIFY_PARAM_st X509_VERIFY_PARAM;
+typedef struct evp_md_st EVP_MD;
+/* from ssl.h, tls1.h, bio.h, x509_vfy.h, evp.h, sslerr.h: they are part of the ABI, the same in 3.x and 4.x */
+enum {
+    SSL_VERIFY_NONE = 0,
+    SSL_VERIFY_PEER = 1,
+    SSL_ERROR_WANT_READ = 2,
+    SSL_ERROR_WANT_WRITE = 3,
+    SSL_ERROR_SYSCALL = 5,
+    SSL_ERROR_ZERO_RETURN = 6,
+    SSL_CTRL_SET_TLSEXT_HOSTNAME = 55,
+    SSL_CTRL_SET_MIN_PROTO_VERSION = 123,
+    SSL_CTRL_GET_MIN_PROTO_VERSION = 130,
+    TLSEXT_NAMETYPE_host_name = 0,
+    TLS1_2_VERSION = 0x0303,
+    SSL_CB_LOOP = 1,
+    BIO_TYPE_NONE = 0,
+    BIO_CTRL_FLUSH = 11,
+    X509_V_OK = 0,
+    EVP_MAX_MD_SIZE = 64,
+    OPENSSL_VERSION = 0,
+    ERR_LIB_SSL = 20,
+    SSL_R_UNEXPECTED_EOF_WHILE_READING = 294
+};
+static int ERR_GET_LIB(unsigned long e) { return (e & 0x80000000UL) ? 2 : (int) ((e >> 23) & 0xFF); }
+static int ERR_GET_REASON(unsigned long e) { return (int) (e & ((e & 0x80000000UL) ? 0x7FFFFFFFUL : 0x7FFFFFUL)); }
 
+#define POSTAMI_OSSL_FUNCTIONS(F) \
+    F(unsigned long, OpenSSL_version_num, (void)) \
+    F(const char *, OpenSSL_version, (int)) \
+    F(unsigned long, ERR_peek_error, (void)) \
+    F(unsigned long, ERR_peek_last_error, (void)) \
+    F(void, ERR_error_string_n, (unsigned long, char *, size_t)) \
+    F(void, ERR_clear_error, (void)) \
+    F(int, RAND_bytes, (unsigned char *, int)) \
+    F(const EVP_MD *, EVP_sha256, (void)) \
+    F(BIO_METHOD *, BIO_meth_new, (int, const char *)) \
+    F(void, BIO_meth_free, (BIO_METHOD *)) \
+    F(int, BIO_meth_set_write, (BIO_METHOD *, int (*)(BIO *, const char *, int))) \
+    F(int, BIO_meth_set_read, (BIO_METHOD *, int (*)(BIO *, char *, int))) \
+    F(int, BIO_meth_set_ctrl, (BIO_METHOD *, long (*)(BIO *, int, long, void *))) \
+    F(BIO *, BIO_new, (const BIO_METHOD *)) \
+    F(void, BIO_set_data, (BIO *, void *)) \
+    F(void *, BIO_get_data, (BIO *)) \
+    F(void, BIO_set_init, (BIO *, int)) \
+    F(const X509_NAME *, X509_get_subject_name, (const X509 *)) \
+    F(const X509_NAME *, X509_get_issuer_name, (const X509 *)) \
+    F(char *, X509_NAME_oneline, (const X509_NAME *, char *, int)) \
+    F(const char *, X509_verify_cert_error_string, (long)) \
+    F(int, X509_VERIFY_PARAM_set1_ip, (X509_VERIFY_PARAM *, const unsigned char *, size_t)) \
+    F(int, X509_VERIFY_PARAM_set1_host, (X509_VERIFY_PARAM *, const char *, size_t)) \
+    F(int, X509_digest, (const X509 *, const EVP_MD *, unsigned char *, unsigned int *)) \
+    F(const SSL_METHOD *, TLS_client_method, (void)) \
+    F(SSL_CTX *, SSL_CTX_new, (const SSL_METHOD *)) \
+    F(void, SSL_CTX_free, (SSL_CTX *)) \
+    F(long, SSL_CTX_ctrl, (SSL_CTX *, int, long, void *)) \
+    F(void, SSL_CTX_set_verify, (SSL_CTX *, int, int (*)(int, void *))) \
+    F(int, SSL_CTX_set_default_verify_paths, (SSL_CTX *)) \
+    F(int, SSL_CTX_load_verify_locations, (SSL_CTX *, const char *, const char *)) \
+    F(SSL *, SSL_new, (SSL_CTX *)) \
+    F(void, SSL_free, (SSL *)) \
+    F(long, SSL_ctrl, (SSL *, int, long, void *)) \
+    F(X509_VERIFY_PARAM *, SSL_get0_param, (SSL *)) \
+    F(void, SSL_set_bio, (SSL *, BIO *, BIO *)) \
+    F(void, SSL_set_info_callback, (SSL *, void (*)(const SSL *, int, int))) \
+    F(const char *, SSL_state_string_long, (const SSL *)) \
+    F(int, SSL_connect, (SSL *)) \
+    F(int, SSL_shutdown, (SSL *)) \
+    F(int, SSL_read, (SSL *, void *, int)) \
+    F(int, SSL_write, (SSL *, const void *, int)) \
+    F(int, SSL_get_error, (const SSL *, int)) \
+    F(int, SSL_get_verify_mode, (const SSL *)) \
+    F(long, SSL_get_verify_result, (const SSL *)) \
+    F(const char *, SSL_get_version, (const SSL *)) \
+    F(const void *, SSL_get_current_cipher, (const SSL *)) \
+    F(const char *, SSL_CIPHER_get_name, (const void *)) \
+    F(X509 *, SSL_get0_peer_certificate, (const SSL *))
+
+struct ossl_functions {
+#define F(r, n, a) r (*n) a;
+    POSTAMI_OSSL_FUNCTIONS(F)
+#undef F
+};
+static ossl_functions g_ossl;
+static bool g_osslpronto = false;
+#define OSSL(f) g_ossl.f
+
+/* the library, and all of its functions. Once a run: at the start with -openssl (openssl_pronto), one thread */
+static void ossl_pronto()
+{
+    if (g_osslpronto) return;
+    static const char *const nomi[] = {
+#ifdef __APPLE__
+        /* never the bare libssl.dylib: the one of macOS stops the program */
+        "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib", "/usr/local/opt/openssl@3/lib/libssl.3.dylib",
+        "/opt/local/libexec/openssl3/lib/libssl.3.dylib", "libssl.3.dylib",
+#else
+        "libssl.so.3", "libssl.so.4",
+        "libssl.so.35", "libssl.so.30", /* FreeBSD 15 and 14 */
+        "libssl.so",
+#endif
+        NULL};
+    std::string perche;
+    for (int i = 0; nomi[i]; i++) {
+        void *h = dlopen(nomi[i], RTLD_NOW | RTLD_LOCAL);
+        if (!h) {
+            const char *e = dlerror();
+            if (perche.empty()) perche = e ? e : "dlopen failed";
+            continue;
+        }
+        const char *manca = NULL;
+        ossl_functions t;
+        memset(&t, 0, sizeof(t));
+        /* libcrypto comes with libssl: dlsym looks in the libraries a library wants, too */
+#define F(r, n, a) \
+        { void *p = dlsym(h, #n); if (p) memcpy(&t.n, &p, sizeof(p)); else if (!manca) manca = #n; }
+        POSTAMI_OSSL_FUNCTIONS(F)
+#undef F
+        if (!manca && t.OpenSSL_version_num() >= 0x30000000UL) {
+            g_ossl = t;
+            g_osslpronto = true; /* never closed: OpenSSL has its own atexit() */
+            return;
+        }
+        perche = std::string(nomi[i]) + " is not OpenSSL 3 or later" + (manca ? std::string(" (no ") + manca + ")" : "");
+        dlclose(h);
+    }
+    throw Fail(EX_TLS, "cannot load OpenSSL: " + perche);
+}
+#endif
+
+static std::string ossl_error(const std::string &what)
+{
+    char buf[256];
+    unsigned long e = OSSL(ERR_peek_last_error)();
+    if (!e) return what + " failed";
+    OSSL(ERR_error_string_n)(e, buf, sizeof(buf));
+    return what + ": " + buf;
+}
+#endif // ZPAQOPENSSL
+
+/* OpenSSL in this run, not Mbed TLS */
+static bool con_openssl()
+{
+#ifdef USE_OPENSSL
+    return true;
+#elif defined(ZPAQOPENSSL)
+    return flagopenssl;
+#else
+    return false;
+#endif
+}
+
+/* -openssl: is it there? Asked at the start, not at the end of a backup of hours */
+bool openssl_pronto(std::string &o_versione, std::string &o_errore)
+{
+#ifdef ZPAQOPENSSL
+    try {
+        ossl_pronto();
+        o_versione = OSSL(OpenSSL_version)(OPENSSL_VERSION);
+        return true;
+    } catch (const Fail &f) {
+        o_errore = f.msg;
+    }
+#else
+    (void) o_versione;
+    o_errore = "not in this build";
+#endif
+    return false;
+}
+
+#define POSTAMI_ERR_IO   (-0x004C)   /* same value as MBEDTLS_ERR_NET_RECV_FAILED */
+#define POSTAMI_TIMEOUT  (-0x6800)   /* same value as MBEDTLS_ERR_SSL_TIMEOUT */
+
+#ifndef USE_OPENSSL
 static void tls_debug_cb(void *, int level, const char *file, int line, const char *str)
 {
     const char *f = strrchr(file, '/');
@@ -36430,6 +37447,8 @@ static std::string cert_names(const mbedtls_x509_crt *crt)
     return names.empty() ? std::string(subj) : std::string(subj) + "; names: " + names;
 }
 
+#endif // USE_OPENSSL
+
 struct Conn {
     sock_t s;
     int timeout_ms;
@@ -36437,6 +37456,12 @@ struct Conn {
     bool tls_ready;
     std::string rbuf;
     std::string io_error;
+#ifdef ZPAQOPENSSL
+    SSL_CTX *octx;                  /* NULL: Mbed TLS */
+    SSL *ossl;
+    BIO_METHOD *omethod;
+#endif
+#ifndef USE_OPENSSL
     std::string server_names;       /* names in the server certificate */
 
     mbedtls_entropy_context entropy;
@@ -36444,24 +37469,45 @@ struct Conn {
     mbedtls_x509_crt ca;
     mbedtls_ssl_config conf;
     mbedtls_ssl_context ssl;
+#endif
 
     Conn() : s(BAD_SOCK), timeout_ms(30000), tls(false), tls_ready(false)
     {
+#ifdef ZPAQOPENSSL
+        octx = NULL;
+        ossl = NULL;
+        omethod = NULL;
+#endif
+#ifndef USE_OPENSSL
         mbedtls_entropy_init(&entropy);
         mbedtls_ctr_drbg_init(&drbg);
         mbedtls_x509_crt_init(&ca);
         mbedtls_ssl_config_init(&conf);
         mbedtls_ssl_init(&ssl);
+#endif
     }
     ~Conn()
     {
+#ifdef ZPAQOPENSSL
+        if (octx) {
+            if (tls_ready) OSSL(SSL_shutdown)(ossl);
+            tls_ready = false;
+            OSSL(SSL_free)(ossl);
+            OSSL(BIO_meth_free)(omethod);
+            OSSL(SSL_CTX_free)(octx);
+        }
+#endif
+#ifndef USE_OPENSSL
         if (tls_ready) mbedtls_ssl_close_notify(&ssl);
+#endif
         if (s != BAD_SOCK) sock_close(s);
+#ifndef USE_OPENSSL
         mbedtls_ssl_free(&ssl);
         mbedtls_ssl_config_free(&conf);
         mbedtls_x509_crt_free(&ca);
         mbedtls_ctr_drbg_free(&drbg);
         mbedtls_entropy_free(&entropy);
+#endif
     }
 
     /* ---- raw socket I/O, also used as mbedTLS BIO ---- */
@@ -36470,7 +37516,7 @@ struct Conn {
         Conn *c = (Conn *) ctx;
         if (len > 1 << 20) len = 1 << 20;
         int w = sock_wait(c->s, true, c->timeout_ms);
-        if (w == 0) { c->io_error = "send timeout"; return MBEDTLS_ERR_SSL_TIMEOUT; }
+        if (w == 0) { c->io_error = "send timeout"; return POSTAMI_TIMEOUT; }
 #ifdef MSG_NOSIGNAL
         int n = (int) postami_sys::send(c->s, (const char *) buf, (int) len, MSG_NOSIGNAL);
 #else
@@ -36486,7 +37532,7 @@ struct Conn {
     {
         Conn *c = (Conn *) ctx;
         int w = sock_wait(c->s, false, tmo ? (int) tmo : c->timeout_ms);
-        if (w == 0) { c->io_error = "receive timeout"; return MBEDTLS_ERR_SSL_TIMEOUT; }
+        if (w == 0) { c->io_error = "receive timeout"; return POSTAMI_TIMEOUT; }
         if (w < 0) { c->io_error = "select failed: " + sys_error(sock_errno()); return POSTAMI_ERR_IO; }
         if (len > 1 << 20) len = 1 << 20;
         int n = (int) postami_sys::recv(c->s, (char *) buf, (int) len, 0);
@@ -36497,6 +37543,7 @@ struct Conn {
         return n;   /* 0 = EOF */
     }
 
+#ifndef USE_OPENSSL
     /* remember what the server certificate says, even when it is rejected */
     static int verify_cb(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flags)
     {
@@ -36504,6 +37551,7 @@ struct Conn {
         if (depth == 0) ((Conn *) ctx)->server_names = cert_names(crt);
         return 0;
     }
+#endif
 
     void connect(const std::string &host, int port, int tmo_ms)
     {
@@ -36516,6 +37564,20 @@ struct Conn {
         size_t off = 0;
         while (off < data.size()) {
             int n;
+#ifdef ZPAQOPENSSL
+            if (tls && octx) {
+                size_t len = data.size() - off;
+                OSSL(ERR_clear_error)();
+                n = OSSL(SSL_write)(ossl, data.data() + off, (int) (len > 1048576 ? 1048576 : len));
+                if (n <= 0) {
+                    ossl_retry(n, "TLS write");
+                    continue;
+                }
+                off += (size_t) n;
+                continue;
+            }
+#endif
+#ifndef USE_OPENSSL
             if (tls) {
                 n = mbedtls_ssl_write(&ssl, (const unsigned char *) data.data() + off,
                                       data.size() - off);
@@ -36524,7 +37586,9 @@ struct Conn {
                     throw Fail(n == MBEDTLS_ERR_SSL_TIMEOUT || n == POSTAMI_ERR_IO ? EX_NET : EX_TLS,
                                "TLS write failed: " + (io_error.empty() ? tls_err(n) : io_error));
                 }
-            } else {
+            } else
+#endif
+            {
                 n = bio_send(this, (const unsigned char *) data.data() + off, data.size() - off);
                 if (n < 0) throw Fail(EX_NET, io_error);
             }
@@ -36540,6 +37604,17 @@ struct Conn {
             if (n < 0) throw Fail(EX_NET, io_error);
             return n;
         }
+#ifdef ZPAQOPENSSL
+        while (octx) {
+            OSSL(ERR_clear_error)();
+            int n = OSSL(SSL_read)(ossl, buf, (int) len);
+            if (n > 0) return n;
+            if (!ossl_retry(n, "TLS read", true)) return 0;
+        }
+#endif
+#ifdef USE_OPENSSL
+        return 0; /* never here */
+#else
         for (;;) {
             int n = mbedtls_ssl_read(&ssl, (unsigned char *) buf, len);
             if (n == MBEDTLS_ERR_SSL_WANT_READ || n == MBEDTLS_ERR_SSL_WANT_WRITE) continue;
@@ -36551,6 +37626,7 @@ struct Conn {
                            "TLS read failed: " + (io_error.empty() ? tls_err(n) : io_error));
             return n;
         }
+#endif
     }
 
     std::string read_line()
@@ -36572,6 +37648,168 @@ struct Conn {
     }
 
     /* ---- TLS ---- */
+    void start_tls(const std::string &host, const std::string &tls_name, const std::string &cafile,
+                   bool insecure, int dbg)
+    {
+#ifdef ZPAQOPENSSL
+        if (con_openssl()) {
+            start_ossl(host, tls_name, cafile, insecure, dbg);
+            return;
+        }
+#endif
+#ifndef USE_OPENSSL
+        start_mbed(host, tls_name, cafile, insecure, dbg);
+#endif
+    }
+
+    /* the SHA-256 of the certificate of the server, as "openssl x509 -fingerprint -sha256" */
+    void impronta(unsigned char *o_hash)
+    {
+#ifdef ZPAQOPENSSL
+        if (octx) {
+            const X509 *peer = OSSL(SSL_get0_peer_certificate)(ossl);
+            unsigned char hash[EVP_MAX_MD_SIZE];
+            unsigned int len = 0;
+            if (!peer || OSSL(X509_digest)(peer, OSSL(EVP_sha256)(), hash, &len) != 1 || len != 32)
+                throw Fail(EX_TLS, ossl_error("certificate SHA-256"));
+            memcpy(o_hash, hash, 32);
+            return;
+        }
+#endif
+#ifndef USE_OPENSSL
+        const mbedtls_x509_crt *peer = mbedtls_ssl_get_peer_cert(&ssl);
+        if (peer == NULL) throw Fail(EX_TLS, "the server sent no certificate");
+        if (mbedtls_sha256(peer->raw.p, peer->raw.len, o_hash, 0) != 0) throw Fail(EX_TLS, "SHA-256 failed");
+#endif
+    }
+
+#ifdef ZPAQOPENSSL
+    // Use the same blocking socket callbacks as plain SMTP. This preserves
+    // select() timeouts and MSG_NOSIGNAL even during handshake and shutdown.
+    static int ossl_send(BIO *b, const char *p, int len)
+    {
+        if (len <= 0) return 0;
+        int n = bio_send(OSSL(BIO_get_data)(b), (const unsigned char *)p, (size_t)len);
+        return n < 0 ? -1 : n;
+    }
+
+    static int ossl_recv(BIO *b, char *p, int len)
+    {
+        if (len <= 0) return 0;
+        int n = bio_recv_timeout(OSSL(BIO_get_data)(b), (unsigned char *)p, (size_t)len, 0);
+        return n < 0 ? -1 : n;
+    }
+
+    static long ossl_ctrl(BIO *, int cmd, long, void *)
+    {
+        return cmd == BIO_CTRL_FLUSH ? 1 : 0;
+    }
+
+    static void ossl_debug(const SSL *session, int where, int)
+    {
+        if (where & SSL_CB_LOOP)
+            g_log.write(L_DEBUG, strf("tls: %s", OSSL(SSL_state_string_long)(session)));
+    }
+
+    // EOF is a close_notify or, as with Mbed TLS, the server closing the connection without one:
+    // the callers look for a truncated answer themselves (SMTP lines, HTTP length and chunks).
+    bool ossl_retry(int n, const char *op, bool reading = false)
+    {
+        int e = OSSL(SSL_get_error)(ossl, n);
+        if (e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE) return true;
+        if (reading && e == SSL_ERROR_ZERO_RETURN) return false;
+        tls_ready = false; // no SSL_shutdown after a fatal TLS error
+        if (reading && io_error.empty() && (e == SSL_ERROR_SYSCALL || // OpenSSL 3; 4.0 has the reason
+            (ERR_GET_LIB(OSSL(ERR_peek_error)()) == ERR_LIB_SSL &&
+             ERR_GET_REASON(OSSL(ERR_peek_error)()) == SSL_R_UNEXPECTED_EOF_WHILE_READING))) return false;
+        if (!io_error.empty()) throw Fail(EX_NET, std::string(op) + ": " + io_error);
+        long verify = OSSL(SSL_get_verify_result)(ossl);
+        if ((OSSL(SSL_get_verify_mode)(ossl) & SSL_VERIFY_PEER) && verify != X509_V_OK)
+            throw Fail(EX_TLS, std::string("server certificate verification failed: ") +
+                       OSSL(X509_verify_cert_error_string)(verify));
+        if (e == SSL_ERROR_SYSCALL)
+            throw Fail(EX_NET, std::string(op) + ": connection closed by server");
+        throw Fail(EX_TLS, ossl_error(op));
+    }
+
+    void start_ossl(const std::string &host, const std::string &tls_name, const std::string &cafile,
+                   bool insecure, int dbg)
+    {
+        if (!rbuf.empty())
+            throw Fail(EX_PROTO, "server sent unexpected data before TLS negotiation");
+        ossl_pronto();
+        OSSL(ERR_clear_error)();
+        octx = OSSL(SSL_CTX_new)(OSSL(TLS_client_method)());
+        if (!octx) throw Fail(EX_TLS, ossl_error("TLS context"));
+        // Keep stricter system defaults, including Fedora's crypto policies.
+        if (OSSL(SSL_CTX_ctrl)(octx, SSL_CTRL_GET_MIN_PROTO_VERSION, 0, NULL) < TLS1_2_VERSION &&
+            !OSSL(SSL_CTX_ctrl)(octx, SSL_CTRL_SET_MIN_PROTO_VERSION, TLS1_2_VERSION, NULL))
+            throw Fail(EX_TLS, ossl_error("TLS minimum version"));
+        OSSL(SSL_CTX_set_verify)(octx, insecure ? SSL_VERIFY_NONE : SSL_VERIFY_PEER, NULL);
+        if (!insecure) {
+            if (cafile.empty()) {
+                if (!OSSL(SSL_CTX_set_default_verify_paths)(octx))
+                    throw Fail(EX_TLS, ossl_error("system CA paths"));
+            } else {
+                if (access(cafile.c_str(), R_OK) != 0)
+                    throw Fail(EX_FILE, "cannot read CA file '" + cafile + "': " + strerror(errno));
+                if (!OSSL(SSL_CTX_load_verify_locations)(octx, cafile.c_str(), NULL))
+                    throw Fail(EX_TLS, ossl_error("cannot load CA file '" + cafile + "'"));
+            }
+        }
+
+        ossl = OSSL(SSL_new)(octx);
+        if (!ossl) throw Fail(EX_TLS, ossl_error("TLS session"));
+        if (dbg) OSSL(SSL_set_info_callback)(ossl, ossl_debug);
+        const std::string &name = tls_name.empty() ? host : tls_name;
+        if (name.empty() || name.find('\0') != std::string::npos)
+            throw Fail(EX_TLS, "invalid TLS server name");
+        unsigned char addr[16];
+        int len = inet_pton(AF_INET, name.c_str(), addr) == 1 ? 4 :
+                  inet_pton(AF_INET6, name.c_str(), addr) == 1 ? 16 : 0;
+        if (!len && !OSSL(SSL_ctrl)(ossl, SSL_CTRL_SET_TLSEXT_HOSTNAME, TLSEXT_NAMETYPE_host_name, (void *) name.c_str()))
+            throw Fail(EX_TLS, ossl_error("SNI"));
+        if (!insecure) {
+            int ok = len ? OSSL(X509_VERIFY_PARAM_set1_ip)(OSSL(SSL_get0_param)(ossl), addr, len)
+                         : OSSL(X509_VERIFY_PARAM_set1_host)(OSSL(SSL_get0_param)(ossl), name.c_str(), 0);
+            if (!ok) throw Fail(EX_TLS, ossl_error("TLS server name"));
+        }
+
+        omethod = OSSL(BIO_meth_new)(BIO_TYPE_NONE, "postami socket");
+        if (!omethod || !OSSL(BIO_meth_set_write)(omethod, ossl_send) ||
+            !OSSL(BIO_meth_set_read)(omethod, ossl_recv) || !OSSL(BIO_meth_set_ctrl)(omethod, ossl_ctrl))
+            throw Fail(EX_TLS, ossl_error("TLS socket callbacks"));
+        BIO *b = OSSL(BIO_new)(omethod);
+        if (!b) throw Fail(EX_TLS, ossl_error("TLS socket"));
+        OSSL(BIO_set_data)(b, this);
+        OSSL(BIO_set_init)(b, 1);
+        OSSL(SSL_set_bio)(ossl, b, b); // SSL_free releases the shared BIO before omethod is freed
+
+        g_log.info("TLS handshake with %s ...", name.c_str());
+        io_error.clear();
+        for (;;) {
+            OSSL(ERR_clear_error)();
+            int rc = OSSL(SSL_connect)(ossl);
+            if (rc == 1) break;
+            ossl_retry(rc, "TLS handshake");
+        }
+        tls = tls_ready = true;
+        g_log.info("TLS established: %s, cipher %s", OSSL(SSL_get_version)(ossl), OSSL(SSL_CIPHER_get_name)(OSSL(SSL_get_current_cipher)(ossl)));
+        X509 *peer = OSSL(SSL_get0_peer_certificate)(ossl);
+        if (!peer) throw Fail(EX_TLS, "the server sent no certificate");
+        char buf[512];
+        if (OSSL(X509_NAME_oneline)(OSSL(X509_get_subject_name)(peer), buf, sizeof(buf)))
+            g_log.info("server certificate: %s", buf);
+        if (OSSL(X509_NAME_oneline)(OSSL(X509_get_issuer_name)(peer), buf, sizeof(buf)))
+            g_log.info("  issued by: %s", buf);
+        if (insecure)
+            g_log.warn("certificate verification disabled (--insecure)");
+        else
+            g_log.info("certificate verified OK (chain + host name '%s')", name.c_str());
+    }
+#endif // ZPAQOPENSSL
+
+#ifndef USE_OPENSSL
     void load_ca(const std::string &cafile)
     {
         std::string err, data;
@@ -36651,7 +37889,7 @@ struct Conn {
 #endif
     }
 
-    void start_tls(const std::string &host, const std::string &tls_name, const std::string &cafile,
+    void start_mbed(const std::string &host, const std::string &tls_name, const std::string &cafile,
                    bool insecure, int dbg)
     {
         if (!rbuf.empty())
@@ -36733,6 +37971,7 @@ struct Conn {
             g_log.info("certificate verified OK (chain + host name '%s')", vname.c_str());
         }
     }
+#endif // USE_OPENSSL
 };
 
 /* ======================================================================== */
@@ -36922,11 +38161,23 @@ static std::string rfc5322_date()
                 off / 60, off % 60);
 }
 
-static std::string random_hex(mbedtls_ctr_drbg_context *drbg, size_t nbytes)
+static std::string random_hex(Conn *conn, size_t nbytes)
 {
     unsigned char b[32];
     if (nbytes > sizeof(b)) nbytes = sizeof(b);
-    if (!drbg || mbedtls_ctr_drbg_random(drbg, b, nbytes) != 0) {
+    bool fatto = false;
+#ifdef ZPAQOPENSSL
+    if (con_openssl()) {
+        ossl_pronto();
+        if (OSSL(RAND_bytes)(b, (int) nbytes) != 1) throw Fail(EX_TLS, ossl_error("random bytes"));
+        fatto = true;
+    }
+#endif
+#ifndef USE_OPENSSL
+    if (!fatto && conn) fatto = mbedtls_ctr_drbg_random(&conn->drbg, b, nbytes) == 0;
+#endif
+    (void) conn;
+    if (!fatto) {
 #ifdef __OpenBSD__
         arc4random_buf(b, nbytes); /* 65.9r: rand() there is a warning of the linker ("may return deterministic values") */
 #else
@@ -37029,7 +38280,7 @@ static std::string text_part_headers_and_body(const std::string &body)
 }
 
 static std::string build_message(const Config &c, const std::string &body,
-                                 const std::vector<Attachment> &att, mbedtls_ctr_drbg_context *drbg)
+                                 const std::vector<Attachment> &att, Conn *conn)
 {
     std::string from_addr = addr_spec(c.from);
     std::string domain = from_addr.substr(from_addr.rfind('@') + 1);
@@ -37040,7 +38291,7 @@ static std::string build_message(const Config &c, const std::string &body,
     if (!c.cc.empty()) m += "Cc: " + join_addresses(c.cc) + "\r\n";
     if (!c.reply_to.empty()) m += "Reply-To: " + encode_address(c.reply_to) + "\r\n";
     m += "Subject: " + encode_header_word(c.subject) + "\r\n";
-    m += "Message-ID: <" + strf("%lu.", (unsigned long) time(NULL)) + random_hex(drbg, 8) +
+    m += "Message-ID: <" + strf("%lu.", (unsigned long) time(NULL)) + random_hex(conn, 8) +
          "@" + domain + ">\r\n";
     m += "MIME-Version: 1.0\r\n";
     m += "X-Mailer: postami/" POSTAMI_VERSION "\r\n";
@@ -37048,7 +38299,7 @@ static std::string build_message(const Config &c, const std::string &body,
         m += text_part_headers_and_body(body);
         return m;
     }
-    std::string boundary = "=_postami_" + random_hex(drbg, 12);
+    std::string boundary = "=_postami_" + random_hex(conn, 12);
     m += "Content-Type: multipart/mixed; boundary=\"" + boundary + "\"\r\n\r\n";
     m += "This is a multi-part message in MIME format.\r\n";
     m += "\r\n--" + boundary + "\r\n";
@@ -37245,7 +38496,7 @@ static int run(Config &c)
     }
 
     /* ---- envelope ---- */
-    std::string msg = build_message(c, body, att, &conn.drbg);
+    std::string msg = build_message(c, body, att, &conn);
     std::string wire = dot_stuff(msg);
     if (caps.size_ext && caps.size_max > 0 && wire.size() > caps.size_max)
         throw Fail(EX_REJECT, strf("message is %s but the server accepts at most %s",
@@ -37296,7 +38547,15 @@ static int execute(Config &c, std::string *error, bool cli)
             if (!g_log.file) throw Fail(EX_FILE, "cannot open log file '" + c.logfile + "': " + strerror(errno));
         }
         validate(c);
-        g_log.info("postami %s (%s) - %s:%d %s, from <%s>", POSTAMI_VERSION, MBEDTLS_VERSION_STRING_FULL,
+        std::string libreria;
+#ifndef USE_OPENSSL
+        libreria = MBEDTLS_VERSION_STRING_FULL;
+#endif
+        if (con_openssl()) {
+            std::string perche;
+            if (!openssl_pronto(libreria, perche)) throw Fail(EX_TLS, perche);
+        }
+        g_log.info("postami %s (%s) - %s:%d %s, from <%s>", POSTAMI_VERSION, libreria.c_str(),
                    c.server.c_str(), c.port, c.tls == "ssl" ? "SSL/TLS" : "STARTTLS",
                    addr_spec(c.from).c_str());
         if (!c.user.empty() && c.password.empty())
@@ -37461,6 +38720,32 @@ const char *Mail::result_name(int code)
     return exit_name(code);
 }
 
+// 66.8h: an answer cut short is an error (it was taken for a whole one: "Guest 101 not found"),
+// the same with Mbed TLS and with OpenSSL.
+// Stop at the HTTP message boundary, including the last chunk and trailers.
+// 'pos' points to the next chunk size in the complete response buffer.
+static bool chunks_complete(const std::string &response, size_t &pos)
+{
+    for (;;) {
+        size_t end = response.find("\r\n", pos);
+        if (end == std::string::npos) return false;
+        size_t size = 0, i = pos;
+        for (; i < end && response[i] != ';'; ++i) {
+            unsigned char ch = (unsigned char)response[i];
+            if (!isxdigit(ch)) throw Fail(EX_PROTO, "invalid HTTP chunk size");
+            size = size * 16 + (ch <= '9' ? ch - '0' : tolower(ch) - 'a' + 10);
+            if (size > (1 << 24)) throw Fail(EX_PROTO, "HTTP chunk too big");
+        }
+        if (i == pos) throw Fail(EX_PROTO, "empty HTTP chunk size");
+        if (size == 0) return response.find("\r\n\r\n", end) != std::string::npos;
+        size_t next = end + 2 + size;
+        if (response.size() < next + 2) return false;
+        if (response.compare(next, 2, "\r\n") != 0)
+            throw Fail(EX_PROTO, "invalid HTTP chunk terminator");
+        pos = next + 2;
+    }
+}
+
 /*
 	65.17g: one HTTPS request with the TLS of this file (work prox start: no libcurl, the same on Windows and *nix).
 	The certificate of a Proxmox is self-signed: it is not verified, but with i_impronta (its SHA-256 in hex, with or
@@ -37492,10 +38777,8 @@ int https_chiama(const std::string &i_host, int i_porta, const std::string &i_me
         Conn c;
         c.connect(i_host, i_porta, i_secondi * 1000);
         c.start_tls(i_host, "", "", true, 0);
-        const mbedtls_x509_crt *peer = mbedtls_ssl_get_peer_cert(&c.ssl);
-        if (peer == NULL) throw Fail(EX_TLS, "the server sent no certificate");
         unsigned char hash[32];
-        if (mbedtls_sha256(peer->raw.p, peer->raw.len, hash, 0) != 0) throw Fail(EX_TLS, "SHA-256 failed");
+        c.impronta(hash);
         static const char esa[] = "0123456789abcdef";
         for (int i = 0; i < 32; i++) {
             o_vista += esa[hash[i] >> 4];
@@ -37520,10 +38803,14 @@ int https_chiama(const std::string &i_host, int i_porta, const std::string &i_me
         size_t finetesta = std::string::npos;
         long attesi = -1;
         bool chunked = false;
+        size_t chunk_pos = 0;
         char pezzo[8192];
         for (;;) {
             int n = c.recv_some(pezzo, sizeof(pezzo));
-            if (n == 0) break;
+            if (n == 0) {
+                if (chunked || attesi >= 0) throw Fail(EX_PROTO, "incomplete HTTP response");
+                break;
+            }
             risposta.append(pezzo, (size_t) n);
             if (risposta.size() > (1 << 24)) throw Fail(EX_PROTO, "answer too big");
             if (finetesta == std::string::npos) {
@@ -37535,6 +38822,11 @@ int https_chiama(const std::string &i_host, int i_porta, const std::string &i_me
                     if (lung != std::string::npos) attesi = atol(testa.c_str() + lung + 17);
                     chunked = (testa.find("\r\ntransfer-encoding: chunked") != std::string::npos);
                 }
+            }
+            if (chunked) {
+                if (!chunk_pos) chunk_pos = finetesta + 4;
+                if (chunks_complete(risposta, chunk_pos)) break;
+                continue;
             }
             if ((finetesta != std::string::npos) && (attesi >= 0) && (risposta.size() >= finetesta + 4 + (size_t) attesi))
                 break;
@@ -59659,6 +60951,10 @@ struct ZSTD_CCtx_s {
     /* Workspace for block splitter */
     ZSTD_blockSplitCtx blockSplitCtx;
 
+    /* zpaqfranz 66.8c: who wants to see a long frame go on (NULL: nobody). Called after every block (128 KB at most) */
+    void (*zfavanza)(void* chi, size_t letti, size_t fatti);
+    void* zfchi;
+
     /* Buffer for output from external sequence producer */
     ZSTD_Sequence* extSeqBuf;
     size_t extSeqBufCapacity;
@@ -67619,6 +68915,8 @@ static size_t ZSTD_compress_frameChunk(ZSTD_CCtx* cctx,
             cctx->isFirstBlock = 0;
             DEBUGLOG(5, "ZSTD_compress_frameChunk: adding a block of size %u",
                         (unsigned)cSize);
+            if (cctx->zfavanza != NULL) /* zpaqfranz 66.8c */
+                cctx->zfavanza(cctx->zfchi, srcSize - remaining, (size_t)(op - ostart));
     }   }
 
     if (lastFrameChunk && (op>ostart)) cctx->stage = ZSTDcs_ending;
@@ -89752,6 +91050,14 @@ pthread_t g_filo_controlc;
 */
 std::string	 g_rp_temporaneo; /// the .tmp of a repack going on ("": none). Its handles: g_rp_fp, g_rp_franzenlettore (std::: before using std::string)
 volatile int g_rp_fermo= 0;
+/*
+	66.8f repack -force on a damaged archive: this one (g_rp_salvanome, as InputArchive gets it) is opened even with a hole
+	in its parts (up to g_rp_salvaparti: a part missing, or not a whole franzen file, is a part of 0 bytes), and with its
+	first bytes damaged (g_rp_salvatesta: it is not zpaq, but there are zpaq blocks after: not AES, no password asked)
+*/
+std::string	 g_rp_salvanome;
+unsigned	 g_rp_salvaparti= 0;
+bool		 g_rp_salvatesta= false;
 #ifdef _WIN32
 DWORD g_rp_filo= 0; /// the thread of repack
 #endif
@@ -89789,6 +91095,8 @@ std::string g_processorname= "";
 bool		flagnojit;
 bool		flagjit2;		 /// 66.7c: the predictor with the new generator (franzjit), the best level of this CPU
 bool		flagjit2sse41;	 /// 66.7c: the same, never more than SSE4.1 (for the tests)
+bool		flagnoaesni;	 /// 66.8q: -key with the tables, not with the instructions of the CPU
+bool		flagjitarm;		 /// 66.8p: ZPAQL to AArch64 code (64 bit ARM, Linux or Mac), never by itself
 
 char *g_password;			 // points to password_string or NULL
 char  g_password_string[32]; // hash of -key argument
@@ -89815,6 +91123,7 @@ std::string g_mail_config; /// postami's 'key = value' file: the switches win
 std::string g_mail_cafile;
 std::string g_mail_tlsname;
 bool flagmailinsecure; /// do not verify the certificate (tests only)
+bool flagopenssl; /// 66.8h: TLS with OpenSSL, not Mbed TLS (built in). Always with -DUSE_OPENSSL
 int g_mail_timeout= 0; /// seconds, 0 = 30
 std::string g_mail_log;
 #endif /// POSTAMI mail globals END
@@ -89857,7 +91166,18 @@ std::string g_device_nome;		/// its name: to open it that way
 
 std::string g_franzsnap;
 std::string g_vss_shadow;
-std::string g_replaceme;
+std::string g_replaceme; /// a -vss: the drive (C:), "" in q: there the names are the ones of the link (c:/franzsnap/...)
+bool g_addto= false; /// 66.8l: a (and backup) with a -to of the user
+std::vector<std::string> g_vssprima[2]; /// 66.8l: a -vss, files[] and tofiles[] as they were, and as they are made for the shadow copy: -home
+std::vector<std::string> g_vssdopo[2];	/// and -append add more than once in a run, the second time from the first ones
+#ifdef _WIN32
+bool					 g_longpathcorti= false; /// 66.8i: %Z shows c:/x and //server/share/x, not //?/c:/x and //?/UNC/server/share/x
+bool					 g_longpathunc	= false; /// 66.8i: x, w -longpath with a -to on a share (see rename_base)
+bool					 g_longpathfile = false; /// 66.8i: x -longpath of ONE file into a folder (00876)
+std::vector<std::string> g_radiciperse;			 /// 66.8i: the shares (66.8j: the disks too) that do not answer any more (//server/share/, e:/)
+#endif
+std::vector<std::string> g_scannonlettinomi;	  /// 66.8j: what the scan of a could not read, folders and names (see nonletto)
+int64_t					 g_scantenuti= 0; /// 66.8j: what the archive has of it, not marked as deleted: rc 1
 std::string g_copy;
 std::string g_freeze;
 uint64_t	g_freezesize   = 0;		/// 65.11q: -freezesize, the size for -freeze (it was -maxsize: the filter on the files to add, too)
@@ -90199,6 +91519,7 @@ bool flaghttpsfake;	/// 65.19c (hidden, for the tests): the https attempt of dow
 int64_t g_nomicollisi	  = 0; /// 65.16i: files renamed: for Windows their name was the one of another file (a WARNING)
 int64_t g_closefalliti	  = 0; /// 65.16i: the date or the attributes of a file not set by close(), 00163 00165 (a WARNING)
 int64_t g_closedispositivi= 0; /// 65.16i: "files" that were devices, their data gone: 03808 (an ERROR)
+int64_t g_closenonscritti = 0; /// 66.8s: files whose last bytes could not be written, seen when closed: 10265 (an ERROR)
 bool flagpaq;
 bool flagcollision;
 bool flagramdisk;
@@ -90325,6 +91646,7 @@ static bool livellonome_e(const std::string &i_switch) /// (std::: we are before
 }
 bool flagimage;
 bool flagdashboard; /// a -image -dashboard: a live map of the source (65.6f: the default)
+bool flagrehash;		 /// 66.8d: repack, the hash of the files changed, the data copied as it is
 bool flagnodashboard; /// 65.6f: -dashboard is the default, -nodashboard turns it off (the classic line)
 bool flagelevated; /// 65.7l: mount of a .vhd relaunched as administrator (hidden): never relaunched again
 bool flagelevatefake; /// 65.8m (hidden, for the tests): cloud -image relaunched without "runas", as if not an administrator
@@ -91484,10 +92806,28 @@ void outbuf_stop()
 }
 
 void json_pezzo(const std::string &i_testo, int i_codice= -1, char i_sev= 'I'); /// 65.21b: -json, further down
+#ifdef _WIN32
+/// 66.8i: -longpath in the commands that only scan: the name shown as it was typed, without //?/ (o_corto: room for it)
+static const char *nomemostrato(const char *i_nome, std::string &o_corto)
+{
+	if ((!g_longpathcorti) || (strncmp(i_nome, "//?/", 4) != 0))
+		return i_nome;
+	if (_strnicmp(i_nome + 4, "UNC/", 4) == 0)
+	{
+		o_corto= std::string("//") + (i_nome + 8);
+		return o_corto.c_str();
+	}
+	return ((i_nome[4] != 0) && (i_nome[5] == ':')) ? i_nome + 4 : i_nome;
+}
+#endif
 void printUTF8(const char *s, FILE *f= stdout)
 {
 	assert(f);
 	assert(s);
+#ifdef _WIN32
+	std::string corto;
+	s= nomemostrato(s, corto);
+#endif
 	mailcattura_scrivi(s, g_mailcattura_segnaposto); /// printUTF8 is for the names
 	if (flagjson && (f == stdout)) /// 65.21b: -json, a piece of the JSON line (the name after the hash...)
 	{
@@ -92023,6 +93363,11 @@ void zpaqfranz_vformat(std::string &o_out, const char *format, va_list args, boo
 			const char *val= va_arg(args, const char *);
 			if (!val)
 				val= "(null)";
+#ifdef _WIN32
+			/// 66.8i: -longpath in the commands that only scan (sum c s dir...): the names as typed, not with //?/ in front
+			std::string corto;
+			val= nomemostrato(val, corto);
+#endif
 			if (fmt_specifier_str[1] == 'Z') /// 65.25z24: no width: all of it, as a plain %s (the buffer is 8 KB)
 			{
 				if (o_nomi)
@@ -97302,6 +98647,12 @@ typedef uint16_t U16;
 typedef uint32_t U32;
 typedef uint64_t U64;
 
+/// 66.8q: AES-NI for -key (see AESNI BEGIN). gcc 5 or later, or clang: the older ones do not take these instructions in
+/// one function only, and the whole program must run on every CPU
+#if !defined(NOAES) && defined(__x86_64__) && !defined(__ILP32__) && !defined(BIG) && (defined(__clang__) || (defined(__GNUC__) && (__GNUC__ >= 5)))
+#define FRANZAESNI 1
+#include <wmmintrin.h>
+#endif
 namespace libzpaq {
 // Tables for parsing ZPAQL source code
 extern const char* compname[256];    // list of ZPAQL component types
@@ -97815,6 +99166,10 @@ class Decoder;  // forward
 /// interpreter with a limit of steps: this many, and these more for every byte it gets
 #define ZPAQL_PASSIINIZIO  1000000
 #define ZPAQL_PASSIPERBYTE 10000
+/// 66.8p: -jitarm, only where its code can run
+#if defined(__aarch64__) && (defined(__linux__) || defined(__APPLE__)) && !defined(__AARCH64EB__) && !defined(__ILP32__) && !defined(BIG)
+#define FRANZJITARM 1
+#endif
 class ZPAQL {
 public:
   ZPAQL();
@@ -97858,6 +99213,9 @@ private:
   int execute();  // interpret 1 instruction, return 0 after HALT, else 1
   void run0(U32 input);  // default run() if not JIT
   void run0limitato(U32 input);  // 65.15b: run0 with the limit of passimax
+  int assemblearm();      /// -jitarm: see FRANZJITARM
+  void runarm(U32 input); /// -jitarm
+  friend bool franzjitarm_verifica();
   void zdiv(U32 x) {if (x) a/=x; else a=0;}
   void mod(U32 x) {if (x) a%=x; else a=0;}
   void swap(U32& x) {a^=x; x^=a; a^=x;}
@@ -97970,6 +99328,9 @@ private:
   friend struct franzjit;
   friend bool franzjit_verifica();
   int assemble_p2();    /// -jit2: see franzjit
+  int assemble_parm();  /// -jitarm: see FRANZJITARM
+  int predictarm();     /// -jitarm
+  void updatearm(int y); /// -jitarm
   int assemble_scelto();
 };
 //////////////////////////// Decoder /////////////////////////
@@ -98279,9 +99640,17 @@ public:
 // dosha1 means save the SHA-1 checksum.
 void compress(Reader* in, Writer* out, const char* method,
      const char* filename=0, const char* comment=0, bool dosha1=true);
+/// 66.8b: who wants to see a long block go on (a with -m2..-m6: minutes for
+/// one of 64 MB) gets position(): the bytes of the block coded so far, every 64 KB
+/// 66.8c: zstd too, every 128 KB: made = its output, that is not in out yet
+struct BlockProgress {
+  virtual ~BlockProgress() {}
+  virtual void position(unsigned bytes, int64_t made=-1)=0;
+};
 // Same as compress() but output is 1 block, ignoring block size parameter.
 void compressBlock(StringBuffer* in, Writer* out, const char* method,
-     const char* filename=0, const char* comment=0, bool dosha1=true);
+     const char* filename=0, const char* comment=0, bool dosha1=true,
+     BlockProgress* progress=0);
 // Read 16 bit little-endian number
 int toU16(const char* p) {
   return (p[0]&255)+256*(p[1]&255);
@@ -98642,9 +100011,99 @@ void AES_CTR::encrypt(U32 s0, U32 s1, U32 s2, U32 s3, unsigned char* ct) {
     rk[3];
   STORE32H(s3, ct+12);
 }
+//////////////////////// AESNI BEGIN ////////////////////////
+/*
+	66.8q: the AES of -key with the instructions of the CPU. The tables do about 400 MB/s, in one thread: with -key, on
+	fast methods and fast disks, the time was there. Same bytes: the format does not change.
+	After the one of valere didon, https://github.com/vdidon/zpaq (Unlicense).
+	Chosen once, before the threads (aesni_scegli), after a check against the tables; -noaesni turns it off
+*/
+static int g_aesni=0; /// 1: AES-NI in use
+#ifdef FRANZAESNI
+bool aesni_cpu() { /// leaf 1, ecx bit 25
+  U32 a=0, b=0, c=0, d=0;
+  __asm__ volatile ("cpuid" : "=a"(a),"=b"(b),"=c"(c),"=d"(d) : "a"(0),"c"(0));
+  if (a<1) return false;
+  __asm__ volatile ("cpuid" : "=a"(a),"=b"(b),"=c"(c),"=d"(d) : "a"(1),"c"(0));
+  return (c&(1u<<25))!=0;
+}
+static inline U32 aesni_gira(U32 x) {
+  return (x>>24)|((x>>8)&0xff00)|((x<<8)&0xff0000)|(x<<24);
+}
+/// Four words, big endian, as 16 bytes: a round key, or the counter (iv0, iv1, the block in 64 bits)
+#define AESNI_PAROLE(w0,w1,w2,w3) _mm_set_epi32((int)aesni_gira(w3),(int)aesni_gira(w2),(int)aesni_gira(w1),(int)aesni_gira(w0))
+__attribute__((target("aes,sse2")))
+static void aesni_ctr(const U32* ek, int nr, U32 iv0, U32 iv1, char* buf, int n, U64 offset) {
+  __m128i rk[15];
+  for (int r=0; r<=nr; ++r)
+    rk[r]=AESNI_PAROLE(ek[4*r], ek[4*r+1], ek[4*r+2], ek[4*r+3]);
+  U64 blocco=offset>>4;
+  int inizio=(int)(offset&15);  /// the first block can be a piece
+  int fatti=0;
+  while (fatti<n) {
+    if ((inizio==0) && (n-fatti>=128)) {  /// 8 at a time: every aesenc waits for the one before, 8 chains keep the CPU busy
+      __m128i x[8];
+      for (int j=0; j<8; ++j)
+        x[j]=_mm_xor_si128(AESNI_PAROLE(iv0, iv1, (U32)((blocco+j)>>32), (U32)(blocco+j)), rk[0]);
+      for (int r=1; r<nr; ++r)
+        for (int j=0; j<8; ++j) x[j]=_mm_aesenc_si128(x[j], rk[r]);
+      for (int j=0; j<8; ++j) {
+        __m128i* p=(__m128i*)(buf+fatti+16*j);
+        _mm_storeu_si128(p, _mm_xor_si128(_mm_loadu_si128(p), _mm_aesenclast_si128(x[j], rk[nr])));
+      }
+      fatti+=128;
+      blocco+=8;
+      continue;
+    }
+    __m128i x=_mm_xor_si128(AESNI_PAROLE(iv0, iv1, (U32)(blocco>>32), (U32)blocco), rk[0]);
+    for (int r=1; r<nr; ++r) x=_mm_aesenc_si128(x, rk[r]);
+    x=_mm_aesenclast_si128(x, rk[nr]);
+    unsigned char ct[16];
+    _mm_storeu_si128((__m128i*)ct, x);
+    for (int j=inizio; (j<16) && (fatti<n); ++j) buf[fatti++]^=ct[j];
+    inizio=0;
+    ++blocco;
+  }
+}
+#undef AESNI_PAROLE
+#else
+bool aesni_cpu() { return false; }
+#endif // FRANZAESNI
+/// The two of them on the same data: every start and every length, and the counter over 32 bits. Some microseconds
+bool aesni_verifica() {
+  char chiave[32], sale[8];
+  for (int i=0; i<32; ++i) chiave[i]=(char)(i*37+11);
+  for (int i=0; i<8; ++i) sale[i]=(char)(i*91+200);
+  AES_CTR aes(chiave, 32, sale);
+  char uno[400], due[400];
+  bool uguali=true;
+  const int prima=g_aesni;
+  for (int giro=0; (giro<48) && uguali; ++giro) {
+    const int n=(giro<20) ? giro : 130+giro*5;
+    const U64 offset=(giro%3==0) ? (U64)(giro%16) : ((U64)1<<36)-(U64)(giro*7);
+    for (int i=0; i<400; ++i) uno[i]=due[i]=(char)(i*giro);
+    g_aesni=0;
+    aes.encrypt(uno, n, offset);
+    g_aesni=1;
+    aes.encrypt(due, n, offset);
+    uguali=memcmp(uno, due, sizeof(uno))==0;
+  }
+  g_aesni=prima;
+  return uguali;
+}
+void aesni_accendi(bool i_si) { g_aesni=i_si ? 1 : 0; }
+bool aesni_acceso() { return g_aesni!=0; }
+//////////////////////// AESNI END ////////////////////////
+
 // Encrypt or decrypt slice buf[0..n-1] at offset by XOR with AES(i) where
 // i is the 128 bit big-endian distance from the start in 16 byte blocks.
 void AES_CTR::encrypt(char* buf, int n, U64 offset) {
+#ifdef FRANZAESNI
+  if (g_aesni) {
+    aesni_ctr(ek, Nr, iv0, iv1, buf, n, offset);
+    return;
+  }
+#endif
   for (U64 i=offset/16; i<=(offset+n)/16; ++i) {
     unsigned char ct[16];
     encrypt(iv0, iv1, i>>32, i, ct);
@@ -103640,6 +105099,1236 @@ int Predictor::assemble_p2() {
 #endif // FRANZJIT
 //////////////////////// FRANZJIT END ////////////////////////
 
+//////////////////////// FRANZJITARM BEGIN ////////////////////////
+/*
+	66.8p: ZPAQL and the predictor to AArch64 code (-jitarm), for 64 bit ARM: Linux, and the Mac with Apple silicon.
+	The generator is by valere didon, https://github.com/vdidon/zpaq (Unlicense): only the names are changed, and the
+	reading past the end in A64::get().
+	Without -jitarm nothing changes: on ARM flagnojit is ON, so the interpreter, as always. It is here with -DNOJIT too
+	(my binaries for the NAS are made so): that define is about the x86 code, and it still decides the default.
+	Here this is the only generator there is: flagnojit OFF means -jitarm, and the x86 one is never called
+*/
+#ifdef FRANZJITARM
+enum {A64_SP=31, A64_ZR=31, A64_IP0=16, A64_IP1=17};
+enum {A64_EQ=0, A64_NE=1, A64_HS=2, A64_LO=3, A64_HI=8, A64_LS=9,
+      A64_GE=10, A64_LT=11, A64_GT=12, A64_LE=13};
+
+struct A64 {
+  U8* code;  // output
+  int size;  // bytes of code
+  int o;     // output index, a multiple of 4
+
+  A64(U8* c, int n): code(c), size(n), o(0) {}
+
+  void put(U32 x) {
+    if (o+4<=size)
+      code[o]=x, code[o+1]=x>>8, code[o+2]=x>>16, code[o+3]=x>>24;
+    o+=4;
+  }
+  /// mine: the first pass, when the code is longer than the memory, only counts the bytes: patch() read past the
+  /// end of it (set() was already checked), a crash if nothing is mapped there
+  U32 get(int p) const {
+    if (p+4>size) return 0;
+    return code[p]|code[p+1]<<8|code[p+2]<<16|U32(code[p+3])<<24;
+  }
+  void set(int p, U32 x) {
+    if (p+4<=size)
+      code[p]=x, code[p+1]=x>>8, code[p+2]=x>>16, code[p+3]=x>>24;
+  }
+
+  // Registers are 0..31. sf=1 selects the 64 bit form.
+  void addi(int rd, int rn, U32 imm, int sf=0) {  // rd=rn+imm, imm<2^24
+    if (imm>=4096) {
+      put((sf<<31)|0x11400000|((imm>>12)&4095)<<10|rn<<5|rd);
+      imm&=4095;
+      if (!imm) return;
+      rn=rd;
+    }
+    if (imm || rd!=rn) put((sf<<31)|0x11000000|imm<<10|rn<<5|rd);
+  }
+  void subi(int rd, int rn, U32 imm, int sf=0) {  // imm<4096
+    put((sf<<31)|0x51000000|imm<<10|rn<<5|rd);
+  }
+  void cmpi(int rn, U32 imm) {put(0x71000000|imm<<10|rn<<5|31);}  // <4096
+  void cmp(int rn, int rm) {put(0x6B000000|rm<<16|rn<<5|31);}
+  void add(int rd, int rn, int rm, int lsl=0, int sf=0) {
+    put((sf<<31)|0x0B000000|rm<<16|lsl<<10|rn<<5|rd);
+  }
+  void sub(int rd, int rn, int rm) {put(0x4B000000|rm<<16|rn<<5|rd);}
+  void andr(int rd, int rn, int rm) {put(0x0A000000|rm<<16|rn<<5|rd);}
+  void bic(int rd, int rn, int rm) {put(0x0A200000|rm<<16|rn<<5|rd);}
+  void orr(int rd, int rn, int rm) {put(0x2A000000|rm<<16|rn<<5|rd);}
+  void eor(int rd, int rn, int rm) {put(0x4A000000|rm<<16|rn<<5|rd);}
+  void mov(int rd, int rm) {if (rd!=rm) put(0x2A0003E0|rm<<16|rd);}
+  void movx(int rd, int rm) {if (rd!=rm) put(0xAA0003E0|rm<<16|rd);}
+  void mvn(int rd, int rm) {put(0x2A2003E0|rm<<16|rd);}
+  void mul(int rd, int rn, int rm) {put(0x1B007C00|rm<<16|rn<<5|rd);}
+  void madd(int rd, int rn, int rm, int ra) {
+    put(0x1B000000|rm<<16|ra<<10|rn<<5|rd);
+  }
+  void msub(int rd, int rn, int rm, int ra) {
+    put(0x1B008000|rm<<16|ra<<10|rn<<5|rd);
+  }
+  void udiv(int rd, int rn, int rm) {put(0x1AC00800|rm<<16|rn<<5|rd);}
+  void lslv(int rd, int rn, int rm) {put(0x1AC02000|rm<<16|rn<<5|rd);}
+  void lsrv(int rd, int rn, int rm) {put(0x1AC02400|rm<<16|rn<<5|rd);}
+  void lsl(int rd, int rn, int s) {  // 0<s<32
+    put(0x53000000|((32-s)&31)<<16|(31-s)<<10|rn<<5|rd);
+  }
+  void lsr(int rd, int rn, int s) {put(0x53000000|s<<16|31<<10|rn<<5|rd);}
+  void asr(int rd, int rn, int s) {put(0x13000000|s<<16|31<<10|rn<<5|rd);}
+  void ubfx0(int rd, int rn, int k) {  // rd = low k bits of rn, 0<=k<=32
+    if (k<=0) mov(rd, A64_ZR);
+    else put(0x53000000|(k-1)<<10|rn<<5|rd);
+  }
+  void bfxil8(int rd, int rn) {put(0x33000000|7<<10|rn<<5|rd);}  // rd[7:0]
+  void csel(int rd, int rn, int rm, int cond) {
+    put(0x1A800000|rm<<16|cond<<12|rn<<5|rd);
+  }
+  void cset(int rd, int cond) {put(0x1A9F07E0|(cond^1)<<12|rd);}
+  void cinc(int rd, int rn, int cond) {
+    put(0x1A800400|rn<<16|(cond^1)<<12|rn<<5|rd);
+  }
+  void cneg(int rd, int rn, int cond) {
+    put(0x5A800400|rn<<16|(cond^1)<<12|rn<<5|rd);
+  }
+  void movi(int rd, U32 v) {  // 32 bit constant
+    if ((v>>16)==0) put(0x52800000|(v&0xffff)<<5|rd);
+    else if ((v&0xffff)==0) put(0x52A00000|(v>>16)<<5|rd);
+    else if ((~v>>16)==0) put(0x12800000|(~v&0xffff)<<5|rd);
+    else {
+      put(0x52800000|(v&0xffff)<<5|rd);
+      put(0x72A00000|(v>>16)<<5|rd);
+    }
+  }
+  void movx64(int rd, U64 v) {  // 64 bit constant
+    put(0xD2800000|U32(v&0xffff)<<5|rd);
+    for (int k=1; k<4; ++k)
+      if ((v>>(16*k))&0xffff)
+        put(0xF2800000|k<<21|U32((v>>(16*k))&0xffff)<<5|rd);
+  }
+
+  // Load or store rt at [rn+off] with an access of 1<<lg bytes. op is the
+  // unsigned offset form, rop the register offset form of the instruction.
+  void ldst(U32 op, U32 rop, int lg, int rt, int rn, size_t off) {
+    if ((off&((size_t(1)<<lg)-1))==0 && (off>>lg)<4096)
+      put(op|U32(off>>lg)<<10|rn<<5|rt);
+    else {
+      movx64(A64_IP0, off);
+      put(rop|0x6000|A64_IP0<<16|rn<<5|rt);
+    }
+  }
+  void ldrw(int t, int n, size_t d) {ldst(0xB9400000,0xB8600800,2,t,n,d);}
+  void strw(int t, int n, size_t d) {ldst(0xB9000000,0xB8200800,2,t,n,d);}
+  void ldrx(int t, int n, size_t d) {ldst(0xF9400000,0xF8600800,3,t,n,d);}
+  void strx(int t, int n, size_t d) {ldst(0xF9000000,0xF8200800,3,t,n,d);}
+  void ldrb(int t, int n, size_t d) {ldst(0x39400000,0x38600800,0,t,n,d);}
+  void strb(int t, int n, size_t d) {ldst(0x39000000,0x38200800,0,t,n,d);}
+
+  // Load or store rt at [rn+rm<<s], s is 0 or the access size
+  void ldrw_r(int rt, int rn, int rm, bool s) {
+    put(0xB8606800|s<<12|rm<<16|rn<<5|rt);
+  }
+  void strw_r(int rt, int rn, int rm, bool s) {
+    put(0xB8206800|s<<12|rm<<16|rn<<5|rt);
+  }
+  void ldrb_r(int rt, int rn, int rm) {put(0x38606800|rm<<16|rn<<5|rt);}
+  void strb_r(int rt, int rn, int rm) {put(0x38206800|rm<<16|rn<<5|rt);}
+  void ldrh_r(int rt, int rn, int rm, bool s) {
+    put(0x78606800|s<<12|rm<<16|rn<<5|rt);
+  }
+  void ldrsh_r(int rt, int rn, int rm, bool s) {
+    put(0x78E06800|s<<12|rm<<16|rn<<5|rt);
+  }
+  void strh_r(int rt, int rn, int rm, bool s) {
+    put(0x78206800|s<<12|rm<<16|rn<<5|rt);
+  }
+
+  // Branches. A forward branch is emitted with offset 0 and patched later.
+  void b(int target) {put(0x14000000|((target-o)>>2&0x3ffffff));}
+  void bcond(int cond, int target) {
+    put(0x54000000|((target-o)>>2&0x7ffff)<<5|cond);
+  }
+  void cbz(int rt, int target) {
+    put(0x34000000|((target-o)>>2&0x7ffff)<<5|rt);
+  }
+  void cbnz(int rt, int target) {
+    put(0x35000000|((target-o)>>2&0x7ffff)<<5|rt);
+  }
+  void patch(int p, int target) {  // set the target of the branch at p
+    U32 x=get(p);
+    const int d=(target-p)>>2;
+    if ((x&0xfc000000)==0x14000000) x=(x&0xfc000000)|(d&0x3ffffff);
+    else x=(x&0xff00001f)|(d&0x7ffff)<<5;  // b.cond, cbz, cbnz
+    set(p, x);
+  }
+  void blr(int rn) {put(0xD63F0000|rn<<5);}
+  void ret() {put(0xD65F03C0);}
+  void call(const void* f) {movx64(A64_IP0, U64(size_t(f))); blr(A64_IP0);}
+  // rd=(rn&(2^width-1))<<lsb
+  void ubfiz(int rd, int rn, int lsb, int width) {
+    put(0x53000000|((32-lsb)&31)<<16|(width-1)<<10|rn<<5|rd);
+  }
+  void stpzr(int rn) {put(0xA9007C1F|rn<<5);}  // stp xzr, xzr, [xn]
+
+  // NEON on 4 lanes of 32 bits (registers v0..v7, the others are saved
+  // by the callee). The offsets of ldrq and strq are multiples of 16.
+  void ldrq(int vt, int rn, int off) {put(0x3DC00000|(off>>4)<<10|rn<<5|vt);}
+  void strq(int vt, int rn, int off) {put(0x3D800000|(off>>4)<<10|rn<<5|vt);}
+  void movi0(int vd) {put(0x6F00E400|vd);}  // movi vd.2d, #0
+  void dup4s(int vd, int wn) {put(0x4E040C00|wn<<5|vd);}
+  void sshr4s(int vd, int vn, int s) {put(0x4F000400|(64-s)<<16|vn<<5|vd);}
+  void mla4s(int vd, int vn, int vm) {put(0x4EA09400|vm<<16|vn<<5|vd);}
+  void mul4s(int vd, int vn, int vm) {put(0x4EA09C00|vm<<16|vn<<5|vd);}
+  void add4s(int vd, int vn, int vm) {put(0x4EA08400|vm<<16|vn<<5|vd);}
+  void smin4s(int vd, int vn, int vm) {put(0x4EA06C00|vm<<16|vn<<5|vd);}
+  void smax4s(int vd, int vn, int vm) {put(0x4EA06400|vm<<16|vn<<5|vd);}
+  void addv4s(int vd, int vn) {put(0x4EB1B800|vn<<5|vd);}  // sd = sum
+  void fmovws(int wd, int vn) {put(0x1E260000|vn<<5|wd);}  // wd = sn
+
+  // Save x19..x30 in a 96 byte frame, restore them
+  void prologue() {
+    put(0xA9BA7BFD);  // stp x29, x30, [sp, #-96]!
+    put(0x910003FD);  // mov x29, sp
+    put(0xA90153F3);  // stp x19, x20, [sp, #16]
+    put(0xA9025BF5);  // stp x21, x22, [sp, #32]
+    put(0xA90363F7);  // stp x23, x24, [sp, #48]
+    put(0xA9046BF9);  // stp x25, x26, [sp, #64]
+    put(0xA90573FB);  // stp x27, x28, [sp, #80]
+  }
+  void epilogue() {
+    put(0xA94153F3);  // ldp x19, x20, [sp, #16]
+    put(0xA9425BF5);  // ldp x21, x22, [sp, #32]
+    put(0xA94363F7);  // ldp x23, x24, [sp, #48]
+    put(0xA9446BF9);  // ldp x25, x26, [sp, #64]
+    put(0xA94573FB);  // ldp x27, x28, [sp, #80]
+    put(0xA8C67BFD);  // ldp x29, x30, [sp], #96
+    ret();
+  }
+};
+
+// Number of bits of a power of 2
+static int a64_lgsize(size_t n) {
+  int k=0;
+  while ((size_t(1)<<k)<n) ++k;
+  return k;
+}
+
+// Make the instructions just written visible to the instruction fetch
+static void a64_flush(U8* p, int n) {
+  __builtin___clear_cache((char*)p, (char*)p+n);
+}
+
+/*
+assemblearm() translates ZPAQL to AArch64 code: int run(ZPAQL* this). It
+returns 0 after halt, 1 after an invalid instruction or a jump out of the
+code, 2 or 3 if out failed (see flush1()). Registers:
+
+  w19..w22 = a, b, c, d    w23 = f    x27 = this
+  x24 = &m[0]    x25 = &h[0]    x26 = &r[0]
+  w9..w11, x16 = scratch
+
+Jumps are assembled as in the x86 code: each chain of instructions
+reachable from a jump target is translated once, then the branches are
+patched with the address of their target.
+*/
+int ZPAQL::assemblearm() {
+  const U8* hcomp=&header[hbegin];
+  const int hlen=hend-hbegin+2;
+  const int mbits=a64_lgsize(m.size()), hbits=a64_lgsize(h.size());
+  const int RA=19, RF=23, RM=24, RH=25, RR=26, RT=27;
+  Array<int> it(hlen);  // hcomp -> code locations
+  A64 a64(rcode, rcode_size);
+#define A64_OFF(x) size_t((char*)&(x)-(char*)this)
+
+  // Branch to the start, filled in last
+  a64.put(0);
+
+  // Code for halt: return w0 after saving the registers
+  const int halt=a64.o;
+  a64.strw(19, RT, A64_OFF(a));
+  a64.strw(20, RT, A64_OFF(b));
+  a64.strw(21, RT, A64_OFF(c));
+  a64.strw(22, RT, A64_OFF(d));
+  a64.strw(RF, RT, A64_OFF(f));
+  a64.epilogue();
+
+  // Set it[i]=1 for each ZPAQL instruction reachable from the previous
+  // instruction + 2 if reachable by a jump (or 3 if both).
+  it[0]=2;
+  assert(hlen>0 && hcomp[hlen-1]==0);  // ends with error
+  int done=0;
+  do {
+    done=0;
+    const int NONE=0x80000000;
+    for (int i=0; i<hlen; ++i) {
+      int op=hcomp[i];
+      if (it[i]) {
+        int next1=i+oplen(hcomp+i), next2=NONE; // next and jump targets
+        if (iserr(op)) next1=NONE;  // error
+        if (op==56) next1=NONE, next2=0;  // halt
+        if (op==255) next1=NONE, next2=hcomp[i+1]+256*hcomp[i+2]; // lj
+        if (op==39||op==47||op==63)next2=i+2+(hcomp[i+1]<<24>>24);// jt,jf,jmp
+        if (op==63) next1=NONE;  // jmp
+        if ((next2<0 || next2>=hlen) && next2!=NONE) next2=hlen-1; // error
+        if (next1>=0 && next1<hlen && !(it[next1]&1)) it[next1]|=1, ++done;
+        if (next2>=0 && next2<hlen && !(it[next2]&2)) it[next2]|=2, ++done;
+      }
+    }
+  } while (done>0);
+
+  // Start of run(): save the registers and load the machine state
+  const int start=a64.o;
+  a64.prologue();
+  a64.movx(RT, 0);
+  a64.ldrw(19, RT, A64_OFF(a));
+  a64.ldrw(20, RT, A64_OFF(b));
+  a64.ldrw(21, RT, A64_OFF(c));
+  a64.ldrw(22, RT, A64_OFF(d));
+  a64.ldrw(RF, RT, A64_OFF(f));
+  a64.ldrx(RM, RT, A64_OFF(m));  // Array data pointer is the first member
+  a64.ldrx(RH, RT, A64_OFF(h));
+  a64.ldrx(RR, RT, A64_OFF(r));
+
+  // Address of *b, *c in x16 and of *d in x16
+  struct Addr {
+    static void m(A64& a, int reg, int bits) {
+      a.ubfx0(A64_IP0, reg, bits);
+      a.add(A64_IP0, 24, A64_IP0, 0, 1);  // add x16, x24, x16
+    }
+    static void h(A64& a, int bits) {
+      a.ubfx0(A64_IP0, 22, bits);
+      a.add(A64_IP0, 25, A64_IP0, 2, 1);  // add x16, x25, x16, lsl #2
+    }
+  };
+
+  // Assemble in multiple passes until every byte of hcomp has a translation
+  for (int istart=0; istart<hlen; ++istart) {
+    int inc=0;
+    for (int i=istart; i<hlen && it[i]; i+=inc) {
+      const int code=it[i];
+      inc=oplen(hcomp+i);
+
+      // If already assembled, then assemble a jump to it
+      if (code>=16) {
+        if (i>istart) a64.b(code);
+        break;
+      }
+
+      // Else assemble the instruction at hcomp[i]
+      assert(a64.o>=16);
+      it[i]=a64.o;
+      const int op=hcomp[i];
+      const int arg=hcomp[i+1]+((op==255)?256*hcomp[i+2]:0);
+      const int ddd=op/8%8;
+      const int sss=op%8;
+
+      // error instruction: return 1
+      if (iserr(op)) {
+        a64.movi(0, 1);
+        a64.b(halt);
+        continue;
+      }
+
+      // Load the source operand of the assignments and of the operations
+      // on a, giving its register: a..d, else w9
+      int src=9;
+      if (op>=64 && op<240) {
+        if (sss<4) src=RA+sss;
+        else if (sss==4 || sss==5) {
+          a64.ubfx0(9, RA+sss-3, mbits);
+          a64.ldrb_r(9, RM, 9);
+        }
+        else if (sss==6) {
+          a64.ubfx0(9, 22, hbits);
+          a64.ldrw_r(9, RH, 9, true);
+        }
+        else a64.movi(9, arg);
+      }
+
+      if (op<64) {
+        if (ddd<4) {  // ddd = a, b, c, d
+          const int rd=RA+ddd;
+          switch (sss) {
+            case 0: a64.mov(9, RA); a64.mov(RA, rd); a64.mov(rd, 9); break;
+            case 1: a64.addi(rd, rd, inc); break;
+            case 2: a64.subi(rd, rd, inc); break;
+            case 3: a64.mvn(rd, rd); break;
+            case 4: a64.mov(rd, A64_ZR); break;
+            case 7: a64.ldrw(rd, RR, arg*4); break;
+          }
+        }
+        else if (ddd<6) {  // *b, *c
+          if (sss==7) {  // jt, jf: target patched later
+            if (op==39) a64.cbnz(RF, a64.o);
+            else a64.cbz(RF, a64.o);
+          }
+          else {
+            Addr::m(a64, RA+ddd-3, mbits);
+            switch (sss) {
+              case 0:  // swap with the low 8 bits of a
+                a64.ldrb(9, A64_IP0, 0);
+                a64.strb(RA, A64_IP0, 0);
+                a64.bfxil8(RA, 9);
+                break;
+              case 1: case 2: case 3:
+                a64.ldrb(9, A64_IP0, 0);
+                if (sss==1) a64.addi(9, 9, inc);
+                else if (sss==2) a64.subi(9, 9, inc);
+                else a64.mvn(9, 9);
+                a64.strb(9, A64_IP0, 0);
+                break;
+              case 4: a64.strb(A64_ZR, A64_IP0, 0); break;
+            }
+          }
+        }
+        else if (ddd==6) {  // *d
+          if (sss==7) a64.strw(RA, RR, arg*4);  // r=a n
+          else {
+            Addr::h(a64, hbits);
+            switch (sss) {
+              case 0:
+                a64.ldrw(9, A64_IP0, 0);
+                a64.strw(RA, A64_IP0, 0);
+                a64.mov(RA, 9);
+                break;
+              case 1: case 2: case 3:
+                a64.ldrw(9, A64_IP0, 0);
+                if (sss==1) a64.addi(9, 9, inc);
+                else if (sss==2) a64.subi(9, 9, inc);
+                else a64.mvn(9, 9);
+                a64.strw(9, A64_IP0, 0);
+                break;
+              case 4: a64.strw(A64_ZR, A64_IP0, 0); break;
+            }
+          }
+        }
+        else switch (op) {  // special
+          case 56:  // halt
+            a64.mov(0, A64_ZR);
+            a64.b(halt);
+            break;
+          case 57: {  // out: outbuf[bufptr++]=a, flush when full
+            a64.ldrx(10, RT, A64_OFF(outbuf));
+            a64.ldrw(9, RT, A64_OFF(bufptr));
+            a64.strb_r(RA, 10, 9);
+            a64.addi(9, 9, 1);
+            a64.strw(9, RT, A64_OFF(bufptr));
+            a64.movi(10, outbuf.size());
+            a64.cmp(9, 10);
+            const int skip=a64.o;
+            a64.bcond(A64_NE, a64.o);
+            a64.movx(0, RT);
+            a64.call((const void*)&flush1);
+            const int ok=a64.o;
+            a64.cbz(0, a64.o);
+            a64.b(halt);  // w0 = 2 or 3
+            a64.patch(skip, a64.o);
+            a64.patch(ok, a64.o);
+            break;
+          }
+          case 59:  // hash: a = (a + *b + 512) * 773
+            a64.ubfx0(9, 20, mbits);
+            a64.ldrb_r(9, RM, 9);
+            a64.add(RA, RA, 9);
+            a64.addi(RA, RA, 512);
+            a64.movi(10, 773);
+            a64.mul(RA, RA, 10);
+            break;
+          case 60:  // hashd: *d = (*d + a + 512) * 773
+            Addr::h(a64, hbits);
+            a64.ldrw(9, A64_IP0, 0);
+            a64.add(9, 9, RA);
+            a64.addi(9, 9, 512);
+            a64.movi(10, 773);
+            a64.mul(9, 9, 10);
+            a64.strw(9, A64_IP0, 0);
+            break;
+          case 63:  // jmp: target patched later
+            a64.b(a64.o);
+            break;
+        }
+      }
+      else if (op<120) {  // ddd = sss
+        if (ddd<4) a64.mov(RA+ddd, src);
+        else if (ddd<6) {
+          a64.ubfx0(10, RA+ddd-3, mbits);
+          a64.strb_r(src, RM, 10);
+        }
+        else {
+          a64.ubfx0(10, 22, hbits);
+          a64.strw_r(src, RH, 10, true);
+        }
+      }
+      else if (op<240) {  // a op= sss
+        switch (op/8) {
+          case 16: a64.add(RA, RA, src); break;
+          case 17: a64.sub(RA, RA, src); break;
+          case 18: a64.mul(RA, RA, src); break;
+          case 19: a64.udiv(RA, RA, src); break;  // 0 if src is 0
+          case 20:
+            a64.udiv(10, RA, src);
+            a64.msub(10, 10, src, RA);
+            a64.cmpi(src, 0);
+            a64.csel(RA, A64_ZR, 10, A64_EQ);
+            break;
+          case 21: a64.andr(RA, RA, src); break;
+          case 22: a64.bic(RA, RA, src); break;
+          case 23: a64.orr(RA, RA, src); break;
+          case 24: a64.eor(RA, RA, src); break;
+          case 25: a64.lslv(RA, RA, src); break;  // shift count mod 32
+          case 26: a64.lsrv(RA, RA, src); break;
+          case 27: a64.cmp(RA, src); a64.cset(RF, A64_EQ); break;
+          case 28: a64.cmp(RA, src); a64.cset(RF, A64_LO); break;
+          case 29: a64.cmp(RA, src); a64.cset(RF, A64_HI); break;
+        }
+      }
+      else if (op==255)  // lj: target patched later
+        a64.b(a64.o);
+    }
+  }
+
+  // Finish first pass
+  const int rsize=a64.o;
+  if (rsize>rcode_size) return rsize;
+
+  // Fill in jump addresses (second pass)
+  for (int i=0; i<hlen; ++i) {
+    if (it[i]<16) continue;
+    const int op=hcomp[i];
+    if (op==39 || op==47 || op==63 || op==255) {  // jt, jf, jmp, lj
+      int target=hcomp[i+1];
+      if (op==255) target+=hcomp[i+2]*256;  // lj
+      else {
+        if (target>=128) target-=256;
+        target+=i+2;
+      }
+      if (target<0 || target>=hlen) target=hlen-1;  // runtime ZPAQL error
+      a64.patch(it[i], it[target]);
+    }
+  }
+
+  // Branch to start
+  a64.o=0;
+  a64.b(start);
+  a64_flush(rcode, rsize);
+#undef A64_OFF
+  return rsize;
+}
+
+//////////////////////// Predictor::assemble_parm() /////////////////////
+
+// Update a MATCH component at the end of a byte, as in update0()
+static void a64_matchbyte(Component* cr, U32 hi, int bufbits) {
+  cr->cxt=0;
+  ++cr->limit;
+  cr->limit&=(1<<bufbits)-1;
+  if (cr->a==0) {  // look for a match
+    cr->b=cr->limit-cr->cm(hi);
+    if (cr->b&(cr->ht.size()-1))
+      while (cr->a<255
+             && cr->ht(cr->limit-cr->a-1)==cr->ht(cr->limit-cr->a-cr->b-1))
+        ++cr->a;
+  }
+  else cr->a+=cr->a<255;
+  cr->cm(hi)=cr->limit;
+}
+
+/*
+assemble_parm() writes int predict(Predictor*) at pcode[0], void
+update(Predictor*, int y) at pcode[4] and int updatePredict(Predictor*,
+int y) at pcode[8], which falls into predict() after update() except at
+a byte boundary, where it returns -1. Registers:
+
+  x19 = this    w20 = y    x21 = &comp[i]
+  x22 = &stretcht[0]    x23 = &squasht[0]    x24 = &dt[0]
+  x25 = &dt2k[0]    x26 = &st.ns[0]    w27 = hmap4&15
+  w28 = 1 at the first bit of a nibble (predict()), or 1 if entered as
+        updatePredict (update())
+  w0..w15, x16, v0..v7 = scratch (also clobbered by calls)
+*/
+int Predictor::assemble_parm() {
+  Predictor& pr=*this;
+  A64 a(pr.pcode, pcode_size);
+  U8* hcomp=&pr.z.header[0];
+  const int n=hcomp[6];  // number of components
+  const int RP=19, RY=20, RC=21, RS=22, RQ=23, RDT=24, RD2=25, RST=26;
+  const int RH4=27, RFL=28;
+#define A64_OFF(x)  size_t((char*)&(pr.x)-(char*)&pr)
+#define A64_OFFC(x) size_t((char*)&(pr.comp[0].x)-(char*)&pr.comp[0])
+
+  a.put(0);  // b predict
+  a.put(0);  // b update
+  a.put(0);  // b updatePredict
+
+  // Common entry: save registers, set the table pointers
+  struct Entry {
+    static void put(A64& a, Predictor& pr) {
+      a.prologue();
+      a.movx(19, 0);
+      a.addi(22, 19, U32(A64_OFF(stretcht[0])), 1);
+      a.addi(23, 19, U32(A64_OFF(squasht[0])), 1);
+      a.addi(24, 19, U32(A64_OFF(dt[0])), 1);
+      a.addi(25, 19, U32(A64_OFF(dt2k[0])), 1);
+      a.addi(26, 19, U32(A64_OFF(st.ns[0])), 1);
+    }
+  };
+
+  // Clamp w to -2048..2047, uses w15
+  struct Clamp {
+    static void k2(A64& a, int w) {
+      a.movi(15, 2047);
+      a.cmp(w, 15);
+      a.csel(w, w, 15, A64_LE);
+      a.movi(15, U32(-2048));
+      a.cmp(w, 15);
+      a.csel(w, w, 15, A64_GE);
+    }
+    static void k512(A64& a, int w) {  // -2^19..2^19-1
+      a.movi(15, (1<<19)-1);
+      a.cmp(w, 15);
+      a.csel(w, w, 15, A64_LE);
+      a.movi(15, U32(-(1<<19)));
+      a.cmp(w, 15);
+      a.csel(w, w, 15, A64_GE);
+    }
+  };
+
+  // y*32767-squash(p[i]) in w, uses w15
+  struct Err {
+    static void put(A64& a, Predictor& pr, int w, int i) {
+      a.ldrw(w, 19, A64_OFF(p[i]));
+      a.addi(w, w, 2048);
+      a.ldrh_r(w, 23, w, true);
+      a.lsl(15, 20, 15);
+      a.sub(15, 15, 20);
+      a.sub(w, 15, w);
+    }
+  };
+
+  //////////// predict()
+  const int predict_entry=a.o;
+  Entry::put(a, pr);
+  const int predict_body=a.o;
+  a.ldrw(0, RP, A64_OFF(c8));  // w28 = c8==1 || (c8&0xf0)==16
+  a.cmpi(0, 1);
+  a.cset(RFL, A64_EQ);
+  a.lsr(1, 0, 4);
+  a.cmpi(1, 1);
+  a.cset(1, A64_EQ);
+  a.orr(RFL, RFL, 1);
+  a.ldrw(RH4, RP, A64_OFF(hmap4));
+  a.ubfx0(RH4, RH4, 4);
+  U8* cp=hcomp+7;
+  for (int i=0; i<n; ++i, cp+=compsize[cp[0]]) {
+    if (cp-hcomp>=pr.z.cend) error("comp too big");
+    if (cp[0]<1 || cp[0]>9) error("invalid component");
+    a.addi(RC, RP, U32(A64_OFF(comp[i])), 1);
+    switch (cp[0]) {
+      case CONS:  // c
+        break;
+
+      case CM:  // sizebits limit
+        // cr.cxt=h[i]^hmap4;
+        // p[i]=stretch(cr.cm(cr.cxt)>>17);
+        a.ldrw(0, RP, A64_OFF(h[i]));
+        a.ldrw(1, RP, A64_OFF(hmap4));
+        a.eor(0, 0, 1);
+        a.ubfx0(0, 0, cp[1]);
+        a.strx(0, RC, A64_OFFC(cxt));
+        a.ldrx(1, RC, A64_OFFC(cm));
+        a.ldrw_r(0, 1, 0, true);
+        a.lsr(0, 0, 17);
+        a.ldrsh_r(0, RS, 0, true);
+        a.strw(0, RP, A64_OFF(p[i]));
+        break;
+
+      case ICM:  // sizebits
+      case ISSE: {  // sizebits j -- c=hi, cxt=bh
+        // if (c8==1 || (c8&0xf0)==16) cr.c=find(cr.ht, cp[1]+2, h[i]+16*c8);
+        // cr.cxt=cr.ht[cr.c+(hmap4&15)];
+        a.ldrx(2, RC, A64_OFFC(ht));
+        const int lnofind=a.o;
+        a.cbz(RFL, a.o);
+        {
+          // find(): chk=cxt>>sizebits&255, rows h0, h0^16, h0^32 of 16
+          // bytes where h0=(cxt*16)&(ht.size()-16). Return the row whose
+          // first byte is chk, else clear the row with the lowest
+          // priority (second byte) and put chk in it.
+          const int sizebits=cp[1]+2;
+          a.ldrw(0, RP, A64_OFF(c8));
+          a.ldrw(1, RP, A64_OFF(h[i]));
+          a.add(1, 1, 0, 4);         // cxt=h[i]+16*c8
+          a.lsr(3, 1, sizebits);
+          a.ubfx0(3, 3, 8);          // chk
+          a.ubfiz(4, 1, 4, sizebits);  // h0
+          a.movi(7, 16);
+          a.eor(5, 4, 7);            // h1
+          a.movi(7, 32);
+          a.eor(6, 4, 7);            // h2
+          a.ldrb_r(8, 2, 4);
+          a.cmp(8, 3);
+          const int f0=a.o;
+          a.bcond(A64_EQ, a.o);
+          a.ldrb_r(8, 2, 5);
+          a.cmp(8, 3);
+          const int f1=a.o;
+          a.bcond(A64_EQ, a.o);
+          a.ldrb_r(8, 2, 6);
+          a.cmp(8, 3);
+          const int f2=a.o;
+          a.bcond(A64_EQ, a.o);
+          // no match: priorities ht[h0+1], ht[h1+1], ht[h2+1]
+          a.add(9, 2, 4, 0, 1);
+          a.ldrb(10, 9, 1);
+          a.add(9, 2, 5, 0, 1);
+          a.ldrb(11, 9, 1);
+          a.add(9, 2, 6, 0, 1);
+          a.ldrb(12, 9, 1);
+          // h=h0 if p0<=p1 && p0<=p2, else h1 if p1<p2, else h2
+          a.cmp(11, 12);
+          a.csel(13, 5, 6, A64_LO);  // h1 or h2
+          a.cmp(10, 11);
+          a.csel(14, 4, 13, A64_LS);
+          a.cmp(10, 12);
+          a.csel(4, 14, 13, A64_LS);  // h0 needs p0<=p1 and p0<=p2
+          a.add(9, 2, 4, 0, 1);
+          a.stpzr(9);
+          a.strb(3, 9, 0);
+          const int fend=a.o;      // replaced row in w4
+          a.b(a.o);
+          a.patch(f1, a.o);        // found at h1
+          a.mov(4, 5);
+          const int f1end=a.o;
+          a.b(a.o);
+          a.patch(f2, a.o);        // found at h2
+          a.mov(4, 6);
+          a.patch(f0, a.o);        // found at h0, already in w4
+          a.patch(fend, a.o);
+          a.patch(f1end, a.o);
+          a.strx(4, RC, A64_OFFC(c));
+          a.mov(0, 4);
+          const int lfound=a.o;
+          a.b(a.o);
+          a.patch(lnofind, a.o);
+          a.ldrw(0, RC, A64_OFFC(c));
+          a.patch(lfound, a.o);
+        }
+        a.add(0, 0, RH4);
+        a.ldrb_r(1, 2, 0);  // bit history
+        a.strx(1, RC, A64_OFFC(cxt));
+        a.ldrx(3, RC, A64_OFFC(cm));
+        if (cp[0]==ICM) {
+          // p[i]=stretch(cr.cm(cr.cxt)>>8);
+          a.ldrw_r(0, 3, 1, true);
+          a.lsr(0, 0, 8);
+          a.ldrsh_r(0, RS, 0, true);
+        }
+        else {
+          // int *wt=(int*)&cr.cm[cr.cxt*2];
+          // p[i]=clamp2k((wt[0]*p[cp[2]]+wt[1]*64)>>16);
+          a.add(3, 3, 1, 3, 1);  // add x3, x3, x1, lsl #3
+          a.ldrw(4, 3, 0);
+          a.ldrw(5, 3, 4);
+          a.ldrw(0, RP, A64_OFF(p[cp[2]]));
+          a.mul(0, 0, 4);
+          a.add(0, 0, 5, 6);
+          a.asr(0, 0, 16);
+          Clamp::k2(a, 0);
+        }
+        a.strw(0, RP, A64_OFF(p[i]));
+        break;
+      }
+
+      case MATCH: {  // sizebits bufbits: a=len, b=offset, c=bit, cxt=bitpos,
+                     //                   ht=buf, limit=pos
+        // if (cr.a==0) p[i]=0;
+        // else {
+        //   cr.c=(cr.ht(cr.limit-cr.b)>>(7-cr.cxt))&1; // predicted bit
+        //   p[i]=stretch(dt2k[cr.a]*(cr.c*-2+1)&32767);
+        // }
+        a.ldrw(0, RC, A64_OFFC(a));
+        const int lz=a.o;
+        a.cbz(0, a.o);
+        a.ldrx(2, RC, A64_OFFC(ht));
+        a.ldrw(1, RC, A64_OFFC(limit));
+        a.ldrw(3, RC, A64_OFFC(b));
+        a.sub(1, 1, 3);
+        a.ubfx0(1, 1, cp[2]);
+        a.ldrb_r(1, 2, 1);
+        a.ldrw(3, RC, A64_OFFC(cxt));
+        a.movi(4, 7);
+        a.sub(4, 4, 3);
+        a.lsrv(1, 1, 4);
+        a.ubfx0(1, 1, 1);
+        a.strx(1, RC, A64_OFFC(c));
+        a.ldrw_r(0, RD2, 0, true);  // dt2k[a]
+        a.cmpi(1, 0);
+        a.cneg(0, 0, A64_NE);
+        a.ubfx0(0, 0, 15);
+        a.ldrsh_r(0, RS, 0, true);
+        a.patch(lz, a.o);  // w0 = 0 if a==0
+        a.strw(0, RP, A64_OFF(p[i]));
+        break;
+      }
+
+      case AVG:  // j k wt
+        // p[i]=(p[cp[1]]*cp[3]+p[cp[2]]*(256-cp[3]))>>8;
+        a.ldrw(0, RP, A64_OFF(p[cp[1]]));
+        a.ldrw(1, RP, A64_OFF(p[cp[2]]));
+        a.movi(2, cp[3]);
+        a.mul(0, 0, 2);
+        a.movi(2, 256-cp[3]);
+        a.madd(0, 1, 2, 0);
+        a.asr(0, 0, 8);
+        a.strw(0, RP, A64_OFF(p[i]));
+        break;
+
+      case MIX2:   // sizebits j k rate mask
+        // cr.cxt=((h[i]+(c8&cp[5]))&(cr.c-1));
+        // int w=cr.a16[cr.cxt];
+        // p[i]=(w*p[cp[2]]+(65536-w)*p[cp[3]])>>16;
+        a.ldrw(0, RP, A64_OFF(c8));
+        a.movi(1, cp[5]);
+        a.andr(0, 0, 1);
+        a.ldrw(1, RP, A64_OFF(h[i]));
+        a.add(0, 0, 1);
+        a.ubfx0(0, 0, cp[1]);
+        a.strx(0, RC, A64_OFFC(cxt));
+        a.ldrx(2, RC, A64_OFFC(a16));
+        a.ldrh_r(3, 2, 0, true);
+        a.ldrw(4, RP, A64_OFF(p[cp[2]]));
+        a.ldrw(5, RP, A64_OFF(p[cp[3]]));
+        a.mul(4, 4, 3);
+        a.movi(6, 65536);
+        a.sub(6, 6, 3);
+        a.madd(4, 5, 6, 4);
+        a.asr(4, 4, 16);
+        a.strw(4, RP, A64_OFF(p[i]));
+        break;
+
+      case MIX: {  // sizebits j m rate mask
+        // cr.cxt=h[i]+(c8&cp[5]);
+        // cr.cxt=(cr.cxt&(cr.c-1))*m; // pointer to row of weights
+        // int* wt=(int*)&cr.cm[cr.cxt];
+        // p[i]=clamp2k(sum((wt[j]>>8)*p[cp[2]+j])>>8);
+        const int m=cp[3];
+        a.ldrw(0, RP, A64_OFF(c8));
+        a.movi(1, cp[5]);
+        a.andr(0, 0, 1);
+        a.ldrw(1, RP, A64_OFF(h[i]));
+        a.add(0, 0, 1);
+        a.ubfx0(0, 0, cp[1]);
+        a.movi(1, m);
+        a.mul(0, 0, 1);
+        a.strx(0, RC, A64_OFFC(cxt));
+        a.ldrx(1, RC, A64_OFFC(cm));
+        a.add(0, 1, 0, 2, 1);  // x0 = wt
+        a.addi(1, RP, U32(A64_OFF(p[cp[2]])), 1);  // x1 = inputs
+        // 4 weights at a time in v0 and v1 alternately, then the rest
+        a.movi0(0);
+        a.movi0(1);
+        int k=0;
+        for (; k+4<=m; k+=4) {
+          a.ldrq(2, 0, k*4);
+          a.ldrq(3, 1, k*4);
+          a.sshr4s(2, 2, 8);
+          a.mla4s(k&4 ? 1 : 0, 2, 3);
+        }
+        a.add4s(0, 0, 1);
+        a.addv4s(0, 0);
+        a.fmovws(2, 0);
+        for (; k<m; ++k) {
+          a.ldrw(3, 0, k*4);
+          a.asr(3, 3, 8);
+          a.ldrw(4, 1, k*4);
+          a.madd(2, 3, 4, 2);
+        }
+        a.asr(2, 2, 8);
+        Clamp::k2(a, 2);
+        a.strw(2, RP, A64_OFF(p[i]));
+        break;
+      }
+
+      case SSE:  // sizebits j start limit
+        // cr.cxt=(h[i]+c8)*32;
+        // int pq=p[cp[2]]+992;
+        // if (pq<0) pq=0;
+        // if (pq>1983) pq=1983;
+        // int wt=pq&63;
+        // pq>>=6;
+        // cr.cxt+=pq;
+        // p[i]=stretch(((cr.cm(cr.cxt)>>10)*(64-wt)
+        //               +(cr.cm(cr.cxt+1)>>10)*wt)>>13);
+        // cr.cxt+=wt>>5;
+        a.ldrw(0, RP, A64_OFF(h[i]));
+        a.ldrw(1, RP, A64_OFF(c8));
+        a.add(0, 0, 1);
+        a.ubfx0(0, 0, cp[1]);
+        a.lsl(0, 0, 5);
+        a.ldrw(1, RP, A64_OFF(p[cp[2]]));
+        a.addi(1, 1, 992);
+        a.cmpi(1, 0);
+        a.csel(1, 1, A64_ZR, A64_GE);
+        a.movi(2, 1983);
+        a.cmp(1, 2);
+        a.csel(1, 1, 2, A64_LE);
+        a.ubfx0(2, 1, 6);  // wt
+        a.lsr(1, 1, 6);
+        a.add(0, 0, 1);
+        a.ldrx(3, RC, A64_OFFC(cm));
+        a.add(3, 3, 0, 2, 1);  // x3 = &cm[cxt]
+        a.ldrw(4, 3, 0);
+        a.ldrw(5, 3, 4);
+        a.cmpi(2, 32);
+        a.cinc(0, 0, A64_HS);
+        a.strx(0, RC, A64_OFFC(cxt));
+        a.lsr(4, 4, 10);
+        a.lsr(5, 5, 10);
+        a.movi(6, 64);
+        a.sub(6, 6, 2);
+        a.mul(4, 4, 6);
+        a.madd(4, 5, 2, 4);
+        a.lsr(4, 4, 13);
+        a.ldrsh_r(4, RS, 4, true);
+        a.strw(4, RP, A64_OFF(p[i]));
+        break;
+
+      default:
+        error("invalid ZPAQ component");
+    }
+  }
+
+  // return squash(p[n-1])
+  a.ldrw(0, RP, A64_OFF(p[n-1]));
+  a.addi(0, 0, 2048);
+  a.ldrh_r(0, RQ, 0, true);
+  const int epi=a.o;
+  a.epilogue();
+
+  //////////// update() and updatePredict()
+  const int update_entry=a.o;
+  Entry::put(a, pr);
+  a.mov(RY, 1);
+  a.mov(RFL, A64_ZR);
+  const int update_body=a.o;
+  a.ldrw(RH4, RP, A64_OFF(hmap4));
+  a.ubfx0(RH4, RH4, 4);
+  cp=hcomp+7;
+  for (int i=0; i<n; ++i, cp+=compsize[cp[0]]) {
+    a.addi(RC, RP, U32(A64_OFF(comp[i])), 1);
+    switch (cp[0]) {
+      case CONS:  // c
+      case AVG:   // j k wt
+        break;
+
+      case SSE:  // sizebits j start limit
+      case CM:   // sizebits limit
+        // U32& pn=cr.cm(cr.cxt);
+        // U32 count=pn&0x3ff;
+        // int error=y*32767-(cr.cm(cr.cxt)>>17);
+        // pn+=(error*dt[count]&-1024)+(count<cr.limit);
+        a.ldrx(3, RC, A64_OFFC(cm));
+        a.ldrw(0, RC, A64_OFFC(cxt));
+        a.ubfx0(0, 0, a64_lgsize(pr.comp[i].cm.size()));
+        a.add(3, 3, 0, 2, 1);  // x3 = &pn
+        a.ldrw(1, 3, 0);
+        a.ubfx0(2, 1, 10);  // count
+        a.lsr(4, 1, 17);
+        a.lsl(5, RY, 15);
+        a.sub(5, 5, RY);
+        a.sub(5, 5, 4);  // error
+        a.ldrw_r(6, RDT, 2, true);
+        a.mul(5, 5, 6);
+        a.asr(5, 5, 10);
+        a.lsl(5, 5, 10);
+        a.cmpi(2, U32(pr.comp[i].limit));
+        a.cinc(5, 5, A64_LO);
+        a.add(1, 1, 5);
+        a.strw(1, 3, 0);
+        break;
+
+      case ICM:   // sizebits: cxt=bh, ht[c][0..15]=bh row
+      case ISSE: {  // sizebits j  -- c=hi, cxt=bh
+        // cr.ht[cr.c+(hmap4&15)]=st.next(cr.ht[cr.c+(hmap4&15)], y);
+        a.ldrw(0, RC, A64_OFFC(c));
+        a.add(0, 0, RH4);
+        a.ldrx(2, RC, A64_OFFC(ht));
+        a.ldrb_r(1, 2, 0);  // bh
+        a.add(3, RY, 1, 2);  // y+bh*4
+        a.ldrb_r(3, RST, 3);
+        a.strb_r(3, 2, 0);
+        a.ldrw(1, RC, A64_OFFC(cxt));
+        a.ldrx(4, RC, A64_OFFC(cm));
+        if (cp[0]==ICM) {
+          // U32& pn=cr.cm(cr.cxt);
+          // pn+=int(y*32767-(pn>>8))>>2;
+          a.ubfx0(1, 1, 8);
+          a.add(4, 4, 1, 2, 1);  // x4 = &pn
+          a.ldrw(5, 4, 0);
+          a.lsr(6, 5, 8);
+          a.lsl(7, RY, 15);
+          a.sub(7, 7, RY);
+          a.sub(7, 7, 6);
+          a.asr(7, 7, 2);
+          a.add(5, 5, 7);
+          a.strw(5, 4, 0);
+        }
+        else {
+          // int err=y*32767-squash(p[i]);
+          // int *wt=(int*)&cr.cm[cr.cxt*2];
+          // wt[0]=clamp512k(wt[0]+((err*p[cp[2]]+(1<<12))>>13));
+          // wt[1]=clamp512k(wt[1]+((err+16)>>5));
+          Err::put(a, pr, 6, i);
+          a.add(4, 4, 1, 3, 1);  // x4 = wt
+          a.ldrw(5, RP, A64_OFF(p[cp[2]]));
+          a.mul(5, 5, 6);
+          a.addi(5, 5, 1<<12);
+          a.asr(5, 5, 13);
+          a.ldrw(7, 4, 0);
+          a.add(5, 5, 7);
+          Clamp::k512(a, 5);
+          a.strw(5, 4, 0);
+          a.addi(6, 6, 16);
+          a.asr(6, 6, 5);
+          a.ldrw(7, 4, 4);
+          a.add(6, 6, 7);
+          Clamp::k512(a, 6);
+          a.strw(6, 4, 4);
+        }
+        break;
+      }
+
+      case MATCH: {  // sizebits bufbits:
+                     //   a=len, b=offset, c=bit, cm=index, cxt=bitpos
+                     //   ht=buf, limit=pos
+        // if (int(cr.c)!=y) cr.a=0;  // mismatch?
+        // cr.ht(cr.limit)+=cr.ht(cr.limit)+y;
+        // if (++cr.cxt==8) a64_matchbyte();
+        a.ldrw(0, RC, A64_OFFC(c));
+        a.ldrw(1, RC, A64_OFFC(a));
+        a.cmp(0, RY);
+        a.csel(1, 1, A64_ZR, A64_EQ);
+        a.strx(1, RC, A64_OFFC(a));
+        a.ldrx(2, RC, A64_OFFC(ht));
+        a.ldrw(3, RC, A64_OFFC(limit));
+        a.ubfx0(3, 3, cp[2]);
+        a.ldrb_r(4, 2, 3);
+        a.add(4, RY, 4, 1);
+        a.strb_r(4, 2, 3);
+        a.ldrw(5, RC, A64_OFFC(cxt));
+        a.addi(5, 5, 1);
+        a.strx(5, RC, A64_OFFC(cxt));
+        a.cmpi(5, 8);
+        const int lnb=a.o;
+        a.bcond(A64_NE, a.o);
+        a.movx(0, RC);
+        a.ldrw(1, RP, A64_OFF(h[i]));
+        a.movi(2, cp[2]);
+        a.call((const void*)&a64_matchbyte);
+        a.patch(lnb, a.o);
+        break;
+      }
+
+      case MIX2: { // sizebits j k rate mask
+        // int err=(y*32767-squash(p[i]))*cp[4]>>5;
+        // int w=cr.a16[cr.cxt];
+        // w+=(err*(p[cp[2]]-p[cp[3]])+(1<<12))>>13;
+        // if (w<0) w=0;
+        // if (w>65535) w=65535;
+        // cr.a16[cr.cxt]=w;
+        Err::put(a, pr, 0, i);
+        a.movi(1, cp[4]);
+        a.mul(0, 0, 1);
+        a.asr(0, 0, 5);
+        a.ldrw(1, RP, A64_OFF(p[cp[2]]));
+        a.ldrw(2, RP, A64_OFF(p[cp[3]]));
+        a.sub(1, 1, 2);
+        a.mul(0, 0, 1);
+        a.addi(0, 0, 1<<12);
+        a.asr(0, 0, 13);
+        a.ldrw(3, RC, A64_OFFC(cxt));
+        a.ldrx(4, RC, A64_OFFC(a16));
+        a.ldrh_r(5, 4, 3, true);
+        a.add(0, 0, 5);
+        a.cmpi(0, 0);
+        a.csel(0, 0, A64_ZR, A64_GE);
+        a.movi(5, 65535);
+        a.cmp(0, 5);
+        a.csel(0, 0, 5, A64_LE);
+        a.strh_r(0, 4, 3, true);
+        break;
+      }
+
+      case MIX: {  // sizebits j m rate mask
+        // int err=(y*32767-squash(p[i]))*cp[4]>>4;
+        // int* wt=(int*)&cr.cm[cr.cxt];
+        // for (int j=0; j<m; ++j)
+        //   wt[j]=clamp512k(wt[j]+((err*p[cp[2]+j]+(1<<12))>>13));
+        const int m=cp[3];
+        Err::put(a, pr, 3, i);
+        a.movi(1, cp[4]);
+        a.mul(3, 3, 1);
+        a.asr(3, 3, 4);  // err
+        a.ldrx(0, RC, A64_OFFC(cm));
+        a.ldrw(1, RC, A64_OFFC(cxt));
+        a.add(0, 0, 1, 2, 1);  // x0 = wt
+        a.addi(1, RP, U32(A64_OFF(p[cp[2]])), 1);  // x1 = inputs
+        // 4 weights at a time: v4 = err, v5 = 4096, v6, v7 = bounds
+        int k=0;
+        if (m>=4) {
+          a.dup4s(4, 3);
+          a.movi(2, 1<<12);
+          a.dup4s(5, 2);
+          a.movi(2, (1<<19)-1);
+          a.dup4s(6, 2);
+          a.movi(2, U32(-(1<<19)));
+          a.dup4s(7, 2);
+          for (; k+4<=m; k+=4) {
+            a.ldrq(0, 1, k*4);
+            a.mul4s(0, 0, 4);
+            a.add4s(0, 0, 5);
+            a.sshr4s(0, 0, 13);
+            a.ldrq(1, 0, k*4);
+            a.add4s(1, 1, 0);
+            a.smin4s(1, 1, 6);
+            a.smax4s(1, 1, 7);
+            a.strq(1, 0, k*4);
+          }
+        }
+        for (; k<m; ++k) {
+          a.ldrw(2, 1, k*4);
+          a.mul(2, 2, 3);
+          a.addi(2, 2, 1<<12);
+          a.asr(2, 2, 13);
+          a.ldrw(4, 0, k*4);
+          a.add(2, 2, 4);
+          Clamp::k512(a, 2);
+          a.strw(2, 0, k*4);
+        }
+        break;
+      }
+
+      default:
+        error("invalid ZPAQ component");
+    }
+  }
+
+  // If entered through updatePredict(), save the bit in c8 and hmap4 as
+  // Predictor::update() does, then fall into predict(). A byte boundary
+  // needs z.run() and the context hashes, which stay in C++: return -1.
+  const int lret=a.o;
+  a.cbz(RFL, a.o);
+  a.ldrw(0, RP, A64_OFF(c8));
+  a.add(0, RY, 0, 1);  // c8*2+y
+  a.strw(0, RP, A64_OFF(c8));
+  a.cmpi(0, 256);
+  const int lbound=a.o;
+  a.bcond(A64_HS, a.o);
+  a.ldrw(1, RP, A64_OFF(hmap4));
+  a.subi(2, 0, 16);
+  a.cmpi(2, 16);
+  const int lelse=a.o;
+  a.bcond(A64_HS, a.o);  // c8 not in 16..31
+  a.ubfx0(1, 1, 4);      // hmap4=(hmap4&0xf)<<5|y<<4|1
+  a.lsl(1, 1, 5);
+  a.add(1, 1, RY, 4);
+  a.addi(1, 1, 1);
+  a.strw(1, RP, A64_OFF(hmap4));
+  a.b(predict_body);
+  a.patch(lelse, a.o);   // hmap4=(hmap4&0x1f0)|(((hmap4&0xf)*2+y)&0xf)
+  a.ubfx0(2, 1, 4);
+  a.add(2, RY, 2, 1);
+  a.ubfx0(2, 2, 4);
+  a.lsr(1, 1, 4);
+  a.ubfx0(1, 1, 5);
+  a.lsl(1, 1, 4);
+  a.orr(1, 1, 2);
+  a.strw(1, RP, A64_OFF(hmap4));
+  a.b(predict_body);
+  a.patch(lbound, a.o);
+  a.movi(0, U32(-1));
+  a.patch(lret, a.o);
+  a.b(epi);
+
+  // Entry of updatePredict()
+  const int fused_entry=a.o;
+  Entry::put(a, pr);
+  a.mov(RY, 1);
+  a.movi(RFL, 1);
+  a.b(update_body);
+
+  // Branches at the start
+  const int rsize=a.o;
+  a.o=0;
+  a.b(predict_entry);
+  a.b(update_entry);
+  a.b(fused_entry);
+  if (rsize<=pcode_size) a64_flush(pr.pcode, rsize);
+#undef A64_OFF
+#undef A64_OFFC
+  return rsize;
+}
+
+/// As predict() and update(): the code gives also the next prediction, until the end of the byte
+int Predictor::predictarm() {
+  if (m_pronta>=0) return m_pronta;
+  if (!pcode) {
+    allocx(pcode, pcode_size, (z.cend*100+4096)&-4096);
+    int n=assemble_parm();
+    if (n>pcode_size) {
+      allocx(pcode, pcode_size, n);
+      n=assemble_parm();
+    }
+    if (!pcode || n<16 || pcode_size<n)
+      error("run JIT failed");
+    protectx(pcode, pcode_size); /// written: now it can be executed
+    if (flagnojit)               /// protectx gave up: interpreter
+      return predict0();
+  }
+  m_pronta=((int(*)(Predictor*))&pcode[0])(this);
+  return m_pronta;
+}
+void Predictor::updatearm(int y) {
+  if (!pcode)
+    error("14368: pcode kaputt\n");
+  m_pronta=((int(*)(Predictor*, int))&pcode[8])(this, y);
+  if (m_pronta<0) {              /// end of the byte
+    z.run(c8-256);
+    hmap4=1;
+    c8=1;
+    const int n=z.header[6];
+    for (int i=0; i<n; ++i) h[i]=z.H(i);
+  }
+}
+void ZPAQL::runarm(U32 input) {
+  if (!rcode) {
+    allocx(rcode, rcode_size, (hend*10+4096)&-4096);
+    int n=assemblearm();
+    if (n>rcode_size) {
+      allocx(rcode, rcode_size, n);
+      n=assemblearm();
+    }
+    if (!rcode || n<12 || rcode_size<n)
+      error("run JIT failed");
+    protectx(rcode, rcode_size); /// written: now it can be executed
+    if (flagnojit)               /// protectx gave up: interpreter
+    {
+      run0(input);
+      return;
+    }
+  }
+  a=input;
+  const int rc=((int(*)(ZPAQL*))(&rcode[0]))(this);
+  if (rc==0) return;
+  else if (rc==1) error("Bad ZPAQL opcode");
+  else if (rc==2) error("Out of memory");
+  else if (rc==3) error("Write error");
+  else error("ZPAQL execution error");
+}
+#endif // FRANZJITARM
+//////////////////////// FRANZJITARM END ////////////////////////
+
 /// The generator: the old one, unless -jit2
 int Predictor::assemble_scelto() {
 #ifdef FRANZJIT
@@ -103662,6 +106351,9 @@ int Predictor::predict() {
 #endif
 	if (flagnojit)
 		return predict0();
+#ifdef FRANZJITARM
+	return predictarm();
+#endif
 	
   if (!pcode) {
     allocx(pcode, pcode_size, (z.cend*100+4096)&-4096);
@@ -103709,6 +106401,10 @@ void Predictor::update(int y) {
 		update0(y);
 		return;
 	}
+#ifdef FRANZJITARM
+	updatearm(y);
+	return;
+#endif
   assert(pcode && pcode[5]);
   ((void(*)(Predictor*, int))&pcode[5])(this, y);
   // Save bit y in c8, hmap4 (not implemented in JIT)
@@ -103737,6 +106433,10 @@ void ZPAQL::run(U32 input) {
 		run0(input);
 		return;
 	}
+#ifdef FRANZJITARM
+	runarm(input);
+	return;
+#endif
   if (!rcode) {
     allocx(rcode, rcode_size, (hend*10+4096)&-4096);
     int n=assemble();
@@ -105308,6 +108008,9 @@ public:
   }
   // Read up to p[0..n-1] and return bytes read.
   int read(char* p, int n);
+  /// 66.8b: the input coded so far (the progress of a block). Never over n:
+  /// the index of the BWT, at the end, is not data
+  unsigned consumed() const {return i<n ? i : n;}
 };
 // LZ/BWT preprocessor for levels 1..3 compression and e8e9 filter.
 // Level 1 uses variable length LZ77 codes like in the lazy compressor:
@@ -107341,7 +110044,12 @@ static const char* ZSTD_PCOMP=
 	Measured (19/11, 3.8 GB after the deduplication, 9.345 files of my working folder): -m8 2498 MiB 11.2 s, -m8l
 	2380 MiB 10.9 s, -m86l 2174 MiB 11.5 s (-13% in the time of -m8; -m9 2318 MiB 13.7 s), t the same (4.6 s)
 */
-int zstd_encode(const std::string& i_method, const char* i_src, int i_n, int i_blocklog, std::vector<char>& o_dst)
+/// 66.8c: zstd says where it is, inside the frame (the progress of a). The frame does not change
+static void zstd_avanza(void* i_chi, size_t i_letti, size_t i_fatti)
+{
+	((BlockProgress*)i_chi)->position((unsigned)i_letti, (int64_t)i_fatti);
+}
+int zstd_encode(const std::string& i_method, const char* i_src, int i_n, int i_blocklog, std::vector<char>& o_dst, BlockProgress* i_progresso= 0)
 {
 	if (i_n<256)
 		return 0;
@@ -107380,6 +110088,11 @@ int zstd_encode(const std::string& i_method, const char* i_src, int i_n, int i_b
 		zzstd::ZSTD_CCtx_setParameter(contesto, zzstd::ZSTD_c_enableLongDistanceMatching, 1); /// 65.22q: -m8l
 	zzstd::ZSTD_CCtx_setParameter(contesto, zzstd::ZSTD_c_checksumFlag, 0);
 	zzstd::ZSTD_CCtx_setParameter(contesto, zzstd::ZSTD_c_contentSizeFlag, 1);
+	if (i_progresso!=NULL)
+	{
+		contesto->zfavanza= zstd_avanza;
+		contesto->zfchi	  = i_progresso;
+	}
 	const size_t risultato= zzstd::ZSTD_compress2(contesto, &o_dst[0], capacity, i_src, (size_t)i_n);
 	zzstd::ZSTD_freeCCtx(contesto);
 	if (zzstd::ZSTD_isError(risultato) || risultato>=(size_t)(i_n-64))
@@ -107628,11 +110341,12 @@ static bool pcomp_is_frozen()
 /// false: nothing written, the block does not compress (the caller stores it)
 static bool compressBlockZstd(StringBuffer* in, Writer* out, const std::string& method,
                    const unsigned n, const int arg0,
-                   const char* filename, const char* comment, const char* sha1ptr) {
+                   const char* filename, const char* comment, const char* sha1ptr,
+                   BlockProgress* progress) {
   if (!pcomp_is_frozen()) /// never an archive with a pcomp that is not the frozen one
     error("-m8: PCOMP bytecode changed, refusing to write (see pcomp_frozen_check)");
   std::vector<char> zst;
-  const int zstsize= zstd_encode(method, in->c_str(), (int)n, arg0+20, zst);
+  const int zstsize= zstd_encode(method, in->c_str(), (int)n, arg0+20, zst, progress);
   if (zstsize<=0)
     return false;
   /// 65.17a: the decoder travels in the block (5.481 bytes): when zstd does not save more than that
@@ -107732,7 +110446,8 @@ int pcomp_indice_check(bool i_verbose)
 	return errori;
 }
 void compressBlock(StringBuffer* in, Writer* out, const char* method_,
-                   const char* filename, const char* comment, bool dosha1) {
+                   const char* filename, const char* comment, bool dosha1,
+                   BlockProgress* progress) {
   assert(in);
   assert(out);
   assert(method_);
@@ -107767,7 +110482,7 @@ void compressBlock(StringBuffer* in, Writer* out, const char* method_,
 #ifdef ZPAQZSTD
   // -m8: zstd stored + ZPAQL decoder (see ZSTD_PCOMP)
   if (method[0]=='8') {
-    if (compressBlockZstd(in, out, method, n, arg0, filename, comment, sha1ptr))
+    if (compressBlockZstd(in, out, method, n, arg0, filename, comment, sha1ptr, progress))
       return;
     method="0"+method.substr(1); /// incompressible: stored
   }
@@ -107901,16 +110616,31 @@ void compressBlock(StringBuffer* in, Writer* out, const char* method_,
   std::string cs=itos(n);
   if (comment) cs=cs+" "+comment;
   co.startSegment(filename, cs.c_str());
+  /// 66.8b: with progress the same segment in pieces of 64 KB. compress(n)
+  /// goes on where it stopped: the same archive, byte by byte, and nothing
+  /// more in its loop. Without (-m0 -m1 -m8, the index...) as always
+  const int pezzo=1<<16;
   if (args[1]>=1 && args[1]<=7 && args[1]!=4) {  // LZ77 or BWT
     LZBuffer lz(*in, args);
     co.setInput(&lz);
-    co.compress();
+    if (progress) {
+      while (co.compress(pezzo))
+        progress->position(lz.consumed());
+    }
+    else
+      co.compress();
   }
   else {  // compress with e8e9 or no preprocessing
     if (args[1]>=4 && args[1]<=7)
       e8e9(in->data(), in->size());
     co.setInput(in);
-    co.compress();
+    if (progress) {
+      unsigned fatti=0;
+      while (co.compress(pezzo))
+        progress->position(fatti+=pezzo);
+    }
+    else
+      co.compress();
   }
 #ifdef DEBUG  // verify pre-post processing are inverses
   int64_t outsize;
@@ -107932,7 +110662,7 @@ void compressBlock(StringBuffer* in, Writer* out, const char* method_,
 	all the predictions, at the end all the tables: one difference and the
 	new code is not used
 */
-#ifdef FRANZJIT
+#if defined(FRANZJIT) || defined(FRANZJITARM)
 template<class T> static bool franzjit_uguali(Array<T>& a, Array<T>& b) {
   if (a.size()!=b.size()) return false;
   return (a.size()==0) || (memcmp(&a[0], &b[0], a.size()*sizeof(T))==0);
@@ -107975,6 +110705,9 @@ bool franzjit_verifica() {
   ZPAQL za, zb;
   { Compiler c(modello, args, za, za, 0); }
   { Compiler c(modello, args, zb, zb, 0); }
+#ifdef FRANZJITARM
+  za.passimax=1;                     /// its contexts from the interpreter too
+#endif
   Predictor* pa=new Predictor(za);   /// too big for the stack
   Predictor* pb=new Predictor(zb);
   pa->init();
@@ -108026,6 +110759,43 @@ bool franzjit_verifica() {
 #else
 bool franzjit_verifica() { return false; }
 #endif // FRANZJIT
+
+/// 66.8p: -jitarm checks itself, as -jit2 and with the same model. Before it the machine of ZPAQL: a program with
+/// every kind of instruction, against the interpreter
+#ifdef FRANZJITARM
+bool franzjitarm_verifica() {
+  static const char* programma=
+    "comp 4 8 0 0 0\n"
+    "hcomp\n"
+    "*b=a b++ *c=a c-- c-- d++ hash hashd *d=a a+=*b *c=a c++ b<>a c<>a d<>a b<>a\n"
+    "*b<>a *c<>a *d<>a *b++ *c-- *d++ *d++ *d++ *b! *c! *d! a! b! c! d! d-- d-- d--\n"
+    "r=a 7 a+= 77 r=a 255 b=r 7 a=r 255 c=a d=r 7\n"
+    "a+=b a-=c a*=d a^=*b a|=*c a&~ 5 a&=*d a+=*d a*= 201 a-= 3 a<<= 3 a+=b a>>= 5 a>>=b a+=c a<<=c a+=d\n"
+    "a/=b a+=d a%=c a+=*d a/=*b a+=*d a%=*c a/= 7 a+=*d a%= 0 a+=*d a%= 251 a/= 0 a+=*d\n"
+    "a==b if b++ endif a<c if c++ else c-- endif a>d ifnot d++ endif a> 200 if a^=b endif a==*b if *b=c endif\n"
+    "a<*d if *d=b else *c=d endif b=*c c=*d d=*b *b=*d *c=*b *d=*c *b= 9 *c= 8 *d= 7 a+=b\n"
+    "a&= 63 a++ do out a-- a> 0 while a=b *b=0 *c=0 a+=*c a=0 a+=d b=0 b=a\n"
+    "halt\n"
+    "end\n";
+  int args[9]={0,0,0,0,0,0,0,0,0};
+  ZPAQL za, zb;
+  { Compiler c(programma, args, za, za, 0); }
+  { Compiler c(programma, args, zb, zb, 0); }
+  za.inith();
+  zb.inith();
+  U32 caso=54321;
+  for (int i=0; i<2000; ++i) {
+    caso=caso*1103515245u+12345u;
+    const U32 ingresso=(i%50)==49 ? U32(-1) : (caso>>16)&255;
+    za.run0(ingresso);
+    zb.run(ingresso);
+    if (za.a!=zb.a || za.b!=zb.b || za.c!=zb.c || za.d!=zb.d || za.f!=zb.f || za.bufptr!=zb.bufptr) return false;
+    if (!franzjit_uguali(za.h, zb.h) || !franzjit_uguali(za.m, zb.m) || !franzjit_uguali(za.r, zb.r)) return false;
+    if (!franzjit_uguali(za.outbuf, zb.outbuf)) return false;
+  }
+  return franzjit_verifica();
+}
+#endif // FRANZJITARM
 }  // end namespace libzpaq
 
 /// 66.7c: the level of -jit2 in use, "" none (the usual JIT, or no JIT)
@@ -108072,6 +110842,70 @@ static void jit2_scegli()
 		if (!zitto)
 			myprintf("10257! -jit2: WRONG numbers on this CPU, please report it. It is not used: the work goes on with the usual JIT\n");
 	}
+}
+/*
+	66.8p: -jitarm. As -jit2: the same archives, byte by byte, and what cannot be done is said and the work goes on, with
+	the interpreter. OFF by default on purpose: I want to test it well, on real CPUs, before changing the default
+	i_nojit: -nojit written by the user (on ARM flagnojit is always ON at this point)
+*/
+static void jitarm_scegli(const bool i_nojit)
+{
+	if (!flagjitarm)
+		return;
+	const bool zitto= flagpakka || flagstdout || flagterse || flagjson;
+#ifdef FRANZJITARM
+	if (i_nojit)
+	{
+		if (!zitto)
+			myprintf("10258$ -jitarm ignored: -nojit wins\n");
+		return;
+	}
+#ifdef __APPLE__
+	/// Apple silicon: never writable and executable together, whatever mmap() answers. As on OpenBSD: written first,
+	/// executable after (protectx)
+	libzpaq::g_jit_mprotect= true;
+#endif // corresponds to #ifdef (#ifdef __APPLE__)
+	flagnojit		 = false;
+	bool uguali		 = false;
+	try /// an error of the new code: as wrong numbers
+	{
+		uguali= libzpaq::franzjitarm_verifica();
+	}
+	catch (...)
+	{
+	}
+	if (flagnojit) /// protectx() turned it off
+	{
+		if (!zitto)
+			myprintf("10259$ -jitarm ignored: the system gives no executable memory\n");
+		return;
+	}
+	if (!uguali)
+	{
+		flagnojit= true;
+		if (!zitto)
+			myprintf("10260! -jitarm: WRONG numbers on this CPU, please report it. It is not used: the work goes on without JIT\n");
+	}
+#else
+	(void)i_nojit;
+	if (!zitto)
+		myprintf("10261$ -jitarm ignored: it is for 64 bit ARM, Linux or Mac\n");
+#endif // corresponds to #ifdef (#ifdef FRANZJITARM)
+}
+/*
+	66.8q: the AES of -key. AES-NI by itself, if the CPU has it: it is the same AES, and it is checked here at every start
+*/
+static void aesni_scegli()
+{
+#ifndef NOAES
+	libzpaq::aesni_accendi(false);
+	if (flagnoaesni || (!libzpaq::aesni_cpu()))
+		return;
+	if (libzpaq::aesni_verifica())
+		libzpaq::aesni_accendi(true);
+	else if (!(flagpakka || flagstdout || flagterse || flagjson))
+		myprintf("10262! AES-NI: WRONG numbers on this CPU, please report it. It is not used: -key works with the tables, as before\n");
+#endif // corresponds to #ifndef (#ifndef NOAES)
 }
 /////// main source
 using std::string;
@@ -114992,6 +117826,35 @@ class Semaphore
 		pthread_mutex_unlock(&mutex);
 		return r;
 	}
+	/// 66.8b: as wait(), but at most i_ms milliseconds: false if it timed out (a: the line of
+	/// the progress while the queue is full)
+	bool wait_ms(int i_ms)
+	{
+		assert(sem >= 0);
+		timeval adesso;
+		gettimeofday(&adesso, 0);
+		const int64_t nano= (int64_t)adesso.tv_usec * 1000 + (int64_t)i_ms * 1000000;
+		timespec	  fino;
+		fino.tv_sec = adesso.tv_sec + (time_t)(nano / 1000000000);
+		fino.tv_nsec= (long)(nano % 1000000000);
+		pthread_mutex_lock(&mutex);
+		while (sem == 0)
+		{
+			const int rc= pthread_cond_timedwait(&cv, &mutex, &fino);
+			if (sem > 0)
+				break;
+			if (rc == ETIMEDOUT)
+			{
+				pthread_mutex_unlock(&mutex);
+				return false;
+			}
+			if (rc != 0) /// never seen: then as wait()
+				pthread_cond_wait(&cv, &mutex);
+		}
+		--sem;
+		pthread_mutex_unlock(&mutex);
+		return true;
+	}
 	void signal()
 	{
 		assert(sem >= 0);
@@ -115072,6 +117935,11 @@ class Semaphore
 	{
 		assert(h);
 		return WaitForSingleObject(h, INFINITE);
+	}
+	bool wait_ms(int i_ms) /// 66.8b: as on *nix
+	{
+		assert(h);
+		return WaitForSingleObject(h, (DWORD)i_ms) != WAIT_TIMEOUT;
 	}
 	void signal()
 	{
@@ -117018,11 +119886,22 @@ string compressemlfilename(const string &i_string)
 	uniqfilename= percorso + uniqfilename;
 	return uniqfilename;
 }
+#ifdef _WIN32
+string forcelongpath(string i_path); /// (below)
+#endif
 FILE *freadopen(const char *i_filename)
 {
 #ifdef _WIN32
 	wstring widename= utow(i_filename);
 	FILE   *myfp	= _wfopen(widename.c_str(), L"rb");
+	/// 66.8i: over the limit of Windows: asked again in the extended form. v (and a -verify) with -longpath said NOT FOUND
+	/// of the long files, that are there
+	if ((myfp == NULL) && (strlen(i_filename) >= 240) && (strncmp(i_filename, "//?/", 4) != 0))
+	{
+		string lungo= i_filename;
+		myreplaceall(lungo, "\\", "/");
+		myfp= _wfopen(utow(forcelongpath(lungo).c_str()).c_str(), L"rb");
+	}
 #else
 	FILE *myfp= fopen(i_filename, "rb");
 #endif // corresponds to #ifdef (#ifdef _WIN32)
@@ -117084,7 +119963,7 @@ bool islonguncpath(string i_filename)
 #endif // corresponds to #ifdef (#ifdef _WIN32)
 bool islongpath(const string& i_filename)
 {
-	if (i_filename.size() < 8)
+	if (i_filename.size() < 7) /// 66.8i: //?/X:/ too (it was 8)
 		return false;
 	if (i_filename[0] == '/')
 		if (i_filename[1] == '/')
@@ -117096,6 +119975,34 @@ bool islongpath(const string& i_filename)
 								return true;
 	return false;
 }
+#ifdef _WIN32
+/*
+	66.8i: the two forms of a name of Windows. The one of everyday (c:/x, //server/share/x) stops at 260 characters; the
+	extended one (//?/c:/x, //?/UNC/server/share/x) does not, but nothing is fixed there: no .., no double /, no relative name
+*/
+/// //server/... (not //?/ nor //./, and not /etc/x: iswindowsunc() takes it too)
+bool eunc(const string &i_nome)
+{
+	return (i_nome.size() > 2) && (i_nome[0] == '/') && (i_nome[1] == '/') && (i_nome[2] != '?') && (i_nome[2] != '.') && (i_nome[2] != '/');
+}
+/// //server/share with nothing after it: Windows lists it only as //server/share/ (and a star)
+bool euncradice(const string &i_nome)
+{
+	if (!eunc(i_nome))
+		return false;
+	const size_t barra= i_nome.find('/', 2);
+	return (barra != string::npos) && (barra + 1 < i_nome.size()) && (i_nome.find('/', barra + 1) == string::npos);
+}
+/// from the extended form to the one of everyday
+string senzaesteso(const string &i_nome)
+{
+	if (islonguncpath(i_nome))
+		return "//" + i_nome.substr(8);
+	if (islongpath(i_nome))
+		return i_nome.substr(4);
+	return i_nome;
+}
+#endif // corresponds to #ifdef (#ifdef _WIN32)
 bool comparechar(char c1, char c2)
 {
 	if (c1 == c2)
@@ -117949,6 +120856,7 @@ string getfirstwindowsuncdir(const string &i_filename)
 			theshare = i_filename.substr(i + 1, i_filename.size());
 			break;
 		}
+	firstshare= theshare; /// 66.8i: //server/share, nothing after it: it was //server/ (free space 0, and w refused)
 	for (unsigned int i= 0; i < theshare.size(); i++)
 		if (theshare[i] == '/')
 		{
@@ -118151,19 +121059,17 @@ int64_t getfreespace(string i_path)
 #endif // corresponds to #ifdef (#ifdef BSD)
 #ifdef _WIN32
 	uint64_t spazio= 0;
-	i_path		   = makeshortpath(i_path);
+	i_path		   = senzaesteso(i_path); /// 66.8i: //?/UNC/server/share too
 	if (iswindowsunc(i_path))
 	{
 		string mydir= getfirstwindowsuncdir(i_path);
-		i_path		= mydir;
+		i_path		= mydir + "/"; /// 66.8j: GetDiskFreeSpaceEx wants the final \ for a share (seen by Codex)
 	}
 	BOOL			 fResult;
 	unsigned __int64 i64FreeBytesToCaller, i64TotalBytes, i64FreeBytes;
 	WCHAR			*pszDrive= NULL, szDrive[4];
-	const size_t	 WCHARBUF= 512;
-	wchar_t			 wszDest[WCHARBUF];
-	MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, i_path.c_str(), -1, wszDest, WCHARBUF);
-	pszDrive= wszDest;
+	std::wstring	 wszDest= utow(i_path.c_str()); /// 66.8i: UTF-8 (a share with an accent), of any length (512 at most)
+	pszDrive= &wszDest[0];
 	if (i_path[1] == ':')
 	{
 		szDrive[0]= pszDrive[0];
@@ -121277,6 +124183,7 @@ class franz_do_hash
 	void   init();
 	void   update(char *i_buffer, const int i_buflen);
 	string finalize();
+	void   libera(); /// 66.8d: what init() took (nobody gave it back: with millions of files, GB)
 
 	franz_do_hash(string i_type) : ihashtype(-1),
 								   flagcalccrc32(false),
@@ -121483,6 +124390,57 @@ void franz_do_hash::init()
 	}
 	isinit	   = true;
 	isfinalized= false;
+}
+
+/// only after init(), once
+void franz_do_hash::libera()
+{
+	if (p_xxhash64 != NULL)
+		g_allocatedram-= sizeof(XXHash64);
+	if (p_sha1 != NULL)
+		g_allocatedram-= sizeof(libzpaq::SHA1);
+	if (p_sha256 != NULL)
+		g_allocatedram-= sizeof(libzpaq::SHA256);
+	if (p_xxh3 != NULL)
+		g_allocatedram-= sizeof(XXH3_state_t);
+	if (p_md5 != NULL)
+		g_allocatedram-= sizeof(MD5);
+	if (p_sha3 != NULL)
+		g_allocatedram-= sizeof(SHA3);
+	if (p_blake3 != NULL)
+		g_allocatedram-= sizeof(blake3_hasher);
+	if (p_whihasher != NULL)
+		g_allocatedram-= sizeof(NESSIEstruct);
+	if (p_highway64state != NULL)
+		g_allocatedram-= sizeof(HighwayHashCat);
+	if (p_crc32 != NULL)
+		g_allocatedram-= sizeof(uint32_t);
+	if (p_crc32c != NULL)
+		g_allocatedram-= sizeof(uint32_t);
+	delete p_xxhash64;
+	delete p_sha1;
+	delete p_sha256;
+	delete p_md5;
+	delete p_sha3;
+	delete p_whihasher;
+	delete p_highway64state;
+	delete p_crc32;
+	delete p_crc32c;
+	if (p_xxh3 != NULL)
+		aligned_free(p_xxh3);
+	if (p_blake3 != NULL)
+		franz_free(p_blake3);
+	p_xxhash64		= NULL;
+	p_sha1			= NULL;
+	p_sha256		= NULL;
+	p_md5			= NULL;
+	p_sha3			= NULL;
+	p_whihasher		= NULL;
+	p_highway64state= NULL;
+	p_crc32			= NULL;
+	p_crc32c		= NULL;
+	p_xxh3			= NULL;
+	p_blake3		= NULL;
 }
 
 string franz_do_hash::finalize()
@@ -123384,7 +126342,27 @@ bool headcompare(std::string i_file1, std::string i_file2, bool &o_errore) {
 
 
 
+#ifdef USE_LIBSODIUM
+/// 66.8h: no franzsodium in this build: the same names, and behind them the libsodium of the system (linked)
+#include <sodium.h>
+namespace franzsodium
+{
+/// The Franzen loader checks sodium_init() before use. WireGuard and the Windows sidecars are absent here.
+using ::sodium_init;
+using ::sodium_memzero;
+using ::randombytes_buf;
+using ::crypto_pwhash;
+using ::crypto_aead_chacha20poly1305_ietf_keybytes;
+using ::crypto_aead_chacha20poly1305_ietf_npubbytes;
+using ::crypto_aead_chacha20poly1305_ietf_abytes;
+using ::crypto_aead_chacha20poly1305_ietf_encrypt;
+using ::crypto_aead_chacha20poly1305_ietf_decrypt;
+inline const char *simd(void) { return ::sodium_version_string(); }
+} // namespace franzsodium
+#endif // USE_LIBSODIUM
+
 #ifndef NOFRANZEN
+#ifndef USE_LIBSODIUM
 /// 65.18c: franzsodium (LICENSE 31), the nine functions of libsodium that Franzen uses, built in.
 /// Generated: do not edit here, see tortura/sodio (fai_franzsodium.py, franzsodium_colla.inc, sodiotest)
 /// LICENSE_START.31
@@ -125317,9 +128295,10 @@ int crypto_pwhash(unsigned char *const out, unsigned long long outlen,
 #endif // FRANZSODIUM_H
 /// ======== FRANZSODIUM END ========
 /// LICENSE_END.31
+#endif // USE_LIBSODIUM
 
 #ifdef ZPAQFULL /// NOSFTPSTART
-#ifdef SFTP
+#if defined(SFTP) && !defined(NOWIREGUARD)
 /// 66.7a: franzwireguard (LICENSE 33), a client of WireGuard inside the program. Generated: do not edit here, see
 /// wgproto (fai_franzwireguard.py, franzwireguard_colla.inc, wgtest). Its use is in tunnel_su() and after
 /// LICENSE_START.33
@@ -138886,7 +141865,7 @@ int franzwireguard::prova(std::string &o_errori)
 #endif // FRANZWIREGUARD_H
 /// ======== FRANZWIREGUARD END ========
 /// LICENSE_END.33
-#endif // corresponds to #ifdef (#ifdef SFTP)
+#endif // SFTP, no NOWIREGUARD
 #endif /// NOSFTPEND
 
 
@@ -138970,7 +141949,9 @@ int64_t g_franzen_tagliati	= 0; // of which: put right by an add (the rest cut a
 /// and the only one in a build without ZPAQLIBSODIUM (there the two switches are refused before: 00595)
 bool franzen_conlibsodium()
 {
-#ifdef ZPAQLIBSODIUM
+#ifdef USE_LIBSODIUM
+	return true; /// 66.8h: the only one
+#elif defined(ZPAQLIBSODIUM)
 	return flagsodiumcheck || (flaglibsodium && !flagfranzsodium);
 #else
 	return false;
@@ -139306,7 +142287,11 @@ class franzcri
 		//FRANZSODIUM 65.18e: the functions of franzsodium (built in, LICENSE 31), no library at all: the default,
 		// on every platform. libsodium only with -libsodium (-franzsodium wins on it) or with -sodiumcheck (both,
 		// compared), and only in a build with ZPAQLIBSODIUM (without, the two were refused before: 00595)
+#ifdef USE_LIBSODIUM
+		const bool conlibsodium= false; /// 66.8h: nothing to load, the functions of franzsodium are the ones of libsodium
+#else
 		const bool conlibsodium= franzen_conlibsodium();
+#endif
 		if (!conlibsodium)
 		{
 			sodium.sodium_init								 = franzsodium::sodium_init;
@@ -139320,7 +142305,7 @@ class franzcri
 			sodium.crypto_aead_chacha20poly1305_ietf_decrypt = franzsodium::crypto_aead_chacha20poly1305_ietf_decrypt;
 			if (sodium.sodium_init() < 0)
 			{
-				myprintf("38282! franzsodium initialization failed\n");
+				myprintf("38282! Franzen initialization failed\n");
 				return false;
 			}
 			is_libsodium_loaded		= true;
@@ -139329,7 +142314,11 @@ class franzcri
 			if ((flagverbose || flagdebug) && !detto)
 			{
 				detto= true;
+#ifdef USE_LIBSODIUM
+				myprintf("38287: Franzen with libsodium %s, the only one in this build\n", franzsodium::simd());
+#else
 				myprintf("38283: Franzen with franzsodium (%s), not libsodium\n", franzsodium::simd());
+#endif
 			}
 			return true;
 		}
@@ -143378,7 +146367,9 @@ class franzcri
 	// - Stia a cavallo di più blocchi
 	// - Not aligned to block boundaries
 
-	bool read_at_to(char *out_buffer, size_t buffer_size, uint64_t i_offset)
+	/// 66.8f: io_rotti (not NULL): a block that does not decrypt is given as zeros and counted, and the reading goes on.
+	/// It was the whole read (up to 1 MB) for one block of 64 KB
+	bool read_at_to(char *out_buffer, size_t buffer_size, uint64_t i_offset, int64_t *io_rotti= NULL)
 	{
 		if (!is_file_open || !out_buffer || buffer_size == 0)
 		{
@@ -143466,7 +146457,11 @@ class franzcri
 						NULL, 0, &block_nonce_buf[0], key) != 0)
 				{
 					myprintf("44040! read_at_to: decriptazione fallita per blocco %s\n", migliaia(block_idx));
-					return false;
+					if (io_rotti == NULL)
+						return false;
+					++*io_rotti;
+					dec_len= block_plaintext_size;
+					memset(&plaintext[0], 0, (size_t)dec_len);
 				}
 
 				// Calculate copy range
@@ -143544,7 +146539,11 @@ class franzcri
 				{
 					myprintf("44040! read_at_to: decriptazione fallita seg %zu blocco %s (physical %s)\n",
 							 seg_idx + 1, migliaia(blk), migliaia2(physical_offset));
-					return false;
+					if (io_rotti == NULL)
+						return false;
+					++*io_rotti;
+					dec_len= this_block_plain_size;
+					memset(&plaintext[0], 0, (size_t)dec_len);
 				}
 
 				// Calculate how many bytes to skip in this block
@@ -147017,17 +150016,33 @@ string relativetolongpath(string i_filename); /// defined later
 	(erasing, for one) never need any kind of compatibility.
 	It wants a FULL path, so a relative one is expanded first
 */
+/// 66.8i: something that only Windows, in the form of everyday, puts right: a . or a .. in the path, a double /
+static bool percorso_dapulire(const string &i_path)
+{
+	if (i_path.size() < 4)
+		return false;
+	const string p= (i_path[i_path.size() - 1] == '/') ? i_path : i_path + "/";
+	return (p.find("/./") != string::npos) || (p.find("/../") != string::npos) || (p.find("//", 1) != string::npos);
+}
 string forcelongpath(string i_path)
 {
 	if (i_path == "")
 		return i_path;
 	if (islongpath(i_path) || islonguncpath(i_path))
 		return i_path;
-	if ((!iswindowspath(i_path)) && (!iswindowsunc(i_path)))
+	if ((i_path.size() == 2) && isalpha((unsigned char)i_path[0]) && (i_path[1] == ':')) /// 66.8i: the root of a drive (z:/ stayed z:/)
+		i_path+= "/";
+	const bool radice= (i_path.size() == 3) && isalpha((unsigned char)i_path[0]) && (i_path[1] == ':') && ((i_path[2] == '/') || (i_path[2] == '\\'));
+	/// 66.8i: eunc, not iswindowsunc: /folder/x (the root of this drive) became //?/UNC/older/x. And c:/a/../b, c:/a//b:
+	/// the extended form does not take them
+	if (((!radice) && (!iswindowspath(i_path)) && (!eunc(i_path))) || percorso_dapulire(i_path))
+	{
 		i_path= relativetolongpath(i_path); /// pippo => z:/somewhere/pippo
-	if (iswindowsunc(i_path))
+		myreplaceall(i_path, "\\", "/");
+	}
+	if (eunc(i_path))
 		return "//?/UNC/" + i_path.substr(2); /// //nas/share => //?/UNC/nas/share
-	if (iswindowspath(i_path))
+	if (radice || iswindowspath(i_path))
 		return "//?/" + i_path;
 	return i_path;
 }
@@ -148318,6 +151333,24 @@ mode_t modo_estratto(mode_t i_modo)
 	return i_modo & 0777 & ~g_umask;
 }
 #endif
+#ifdef unix
+/*
+	66.8s: a small file is all in the buffer of stdio up to fclose(): on a full disk (or over the quota) fwrite() is
+	good, and it is fclose() that fails. Nobody looked at it: files of 0 bytes, "all OK", rc 0 (as zpaq 7.15).
+	On Windows no buffer: the write itself says it (56483)
+*/
+void chiusurafallita(const char *i_filename)
+{
+	const string perche= strerror(errno);
+	g_closenonscritti++;
+	if (g_closenonscritti <= 20) /// they can be thousands
+	{
+		color_red();
+		myprintf("10265! cannot write the end of the file (%s): NOT good <<%Z>>\n", perche.c_str(), i_filename);
+		color_restore();
+	}
+}
+#endif
 // Close fp if open. Set date and attributes unless 0
 bool close(const char *filename, int64_t date, int64_t attr, FP fp= FPNULL)
 {
@@ -148325,8 +151358,13 @@ bool close(const char *filename, int64_t date, int64_t attr, FP fp= FPNULL)
 	if (fp == stdout)
 		return true;
 #ifdef unix
+	bool scritto= true;
 	if (fp != FPNULL)
-		myfclose(&fp);
+		if (myfclose(&fp) != 0) /// 66.8s
+		{
+			chiusurafallita(filename);
+			scritto= false;
+		}
 	if (date > 0)
 	{
 		struct utimbuf ub;
@@ -148336,7 +151374,7 @@ bool close(const char *filename, int64_t date, int64_t attr, FP fp= FPNULL)
 	}
 	if ((attr & 255) == 'u')
 		chmod(filename, modo_estratto((mode_t)(attr >> 8))); ///(CWE-362). Use fchmod( ) instead. 65.19h: as tar
-	return true;
+	return scritto;
 #else
 	const bool ads	= strstr(filename, ":$DATA") != 0; // alternate data stream?
 	bool	   allok= true;
@@ -148520,7 +151558,15 @@ string excludetrailingbackslash(const string& i_dir)
 // Set date and attributes if not 0.
 void makepath(string path, int64_t date= 0, int64_t attr= 0)
 {
-	for (unsigned i= 0; i < path.size(); ++i)
+	unsigned partenza= 0;
+#ifdef _WIN32
+	/// 66.8i: //server/share/ (and //?/UNC/server/share/) cannot be made: four questions to the network for every file
+	string normale= path;
+	myreplaceall(normale, "\\", "/");
+	if (eunc(normale) || islonguncpath(normale))
+		partenza= (unsigned)franzrootlength(normale);
+#endif
+	for (unsigned i= partenza; i < path.size(); ++i)
 	{
 #ifdef unix
 		/// on *nix a backslash is just a char of a name (systemd: system-systemd\x2dmute...)
@@ -149188,8 +152234,15 @@ string append_path(string a, string b)
 }
 bool iswildcards(const string &i_string)
 {
-	bool stars		 = strstr(i_string.c_str(), "*") != 0; // for debug reason no "collapse"
-	bool questionmark= strstr(i_string.c_str(), "?") != 0;
+	const char *testo= i_string.c_str();
+#ifdef _WIN32
+	/// 66.8i: the ? of //?/ (the extended form) is not a wildcard. It was: a c:/missing -longpath ended with 0, x of a name
+	/// that begins with //?/ was refused with a -to (71386)
+	if (i_string.compare(0, 4, "//?/") == 0)
+		testo+= 4;
+#endif
+	bool stars		 = strstr(testo, "*") != 0; // for debug reason no "collapse"
+	bool questionmark= strstr(testo, "?") != 0;
 	return stars + questionmark;
 }
 bool check_if_password(const string& i_filename)
@@ -149861,6 +152914,7 @@ bool g_letturacruda= false;
 class InputArchive : public ArchiveBase, public libzpaq::Reader
 {
 	vector<int64_t> sz; // part sizes
+	std::set<unsigned> rp_buchi; /// repack -force only, missing full chunks inside a data block
 	int64_t			total_sz;
 	unsigned		fp_parte;  /// 65.25z22: the part fp is open on (see seek), 0xFFFFFFFF: not known
 	/// 65.25z22: only if asked (l, with the -lfast history): the first ZPAQ_CBLOCCO bytes of each part ("": fewer) and the
@@ -149961,6 +153015,7 @@ class InputArchive : public ArchiveBase, public libzpaq::Reader
 	{
 		return (i_parte < filepartnames.size()) ? filepartnames[i_parte] : fn;
 	}
+	void rp_riallinea();
 	/// the part where i_dove is (quanteparti(): after the end), and where it begins. From the last one found: the
 	/// versions are read one after the other
 	unsigned qualeparte(int64_t i_dove, int64_t &o_inizio)
@@ -150222,9 +153277,14 @@ ArchiveType InputArchive::detect_archive_type(const string& base_file)
 		char header[32];
 		if (!read_header_bytes(header, 32))
 		{
+			/// 66.8f: its first block is damaged. With AES too (FRENZEN) the salt is lost: nothing to do
+			if ((g_rp_salvanome == fn) && (g_password == NULL) && (!is_file_frenzen(franzen_file)))
+				return ARCHIVE_ZPAQ_FRANZEN;
 			error("Failed to read header from Franzen archive");
 		}
 		
+		if (g_rp_salvatesta && (g_rp_salvanome == fn) && !is_file_frenzen(franzen_file))
+			return ARCHIVE_ZPAQ_FRANZEN;
 		// If decrypted content starts with "7kSt" (or zPQ) → no AES (Franzen only)
 		// Otherwise → AES salt present → AES + Franzen
 		if (is_buffer_zpaq(header, 32))
@@ -150266,6 +153326,8 @@ ArchiveType InputArchive::detect_archive_type(const string& base_file)
 				else
 			return ARCHIVE_ZPAQ_PLAIN;
 		}
+		if (g_rp_salvatesta && (g_rp_salvanome == fn)) /// 66.8f
+			return ARCHIVE_ZPAQ_PLAIN;
 		// Check if it starts with "7kSt" or zPQ or has AES salt
 		if (is_file_zpaq(zpaq_file))
 		{
@@ -150499,7 +153561,16 @@ InputArchive::InputArchive(const char *filename, bool i_spia) : fn(filename), us
 	
 	// Get file sizes (for multi-part archives)
 	const string part0 = subpart(filename, 0);
-	for (unsigned i = 1;; ++i)
+	unsigned prima= 1;
+	if (g_rp_salvanome == fn)
+		while (prima < g_rp_salvaparti)
+		{
+			const string f= pezzofisico(subpart(filename, prima));
+			if (exists(f) && (dimensionepezzo(f) > 0))
+				break;
+			++prima;
+		}
+	for (unsigned i = prima;; ++i)
 	{
 		const string parti = subpart(filename, i);
 		if (i > 1 && parti == part0)
@@ -150512,7 +153583,15 @@ InputArchive::InputArchive(const char *filename, bool i_spia) : fn(filename), us
 			string parti_franzen = parti + ".franzen";
 			temp_fp = myfopen(parti_franzen.c_str(), RB);
 			if (temp_fp == FPNULL)
+			{
+				if ((i > 1) && (i <= g_rp_salvaparti) && (g_rp_salvanome == fn)) /// 66.8f: a hole
+				{
+					sz.push_back(0);
+					filepartnames.push_back(parti);
+					continue;
+				}
 				break;
+			}
 			filepartnames.push_back(parti_franzen);
 			lastfilename = parti_franzen;
 		}
@@ -150545,8 +153624,14 @@ InputArchive::InputArchive(const char *filename, bool i_spia) : fn(filename), us
 	}
 	
 	// Get first part filename
-	string part1 = subpart(filename, 1);
+	string part1 = subpart(filename, prima);
 	
+	/// With no first part the AES salt is gone. A later plain or Franzen part can
+	/// still start with an independent version. Do not treat a continuation as salt.
+	if ((prima > 1) && ((g_password != NULL) || is_file_frenzen(franzenname(part1))))
+		error("repack: the first part with the AES salt is missing");
+	if (prima > 1)
+		g_rp_salvatesta= true;
 	// Detect archive type
 	archive_type = detect_archive_type(part1);
 	
@@ -150586,13 +153671,15 @@ InputArchive::InputArchive(const char *filename, bool i_spia) : fn(filename), us
 				filepartnames.clear();
 				sz.push_back((int64_t)my_franzen->get_file_data_size());
 				filepartnames.push_back(franzen_nomi[0]);
-				for (unsigned i = 2; part0 != string(filename); ++i)
+				for (unsigned i = prima + 1; part0 != string(filename); ++i)
 				{
 					const string parti = subpart(filename, i);
 					if (parti == part0)
 						break;
 					const string  nome	 = franzenname(parti);
-					const int64_t logica = franzcri::leggi_dimensione(nome.c_str());
+					int64_t		  logica = franzcri::leggi_dimensione(nome.c_str());
+					if ((logica < 0) && (i <= g_rp_salvaparti) && (g_rp_salvanome == fn)) /// 66.8f: a hole
+						logica= 0;
 					if (logica < 0)
 						break;
 					franzen_nomi.push_back(nome);
@@ -150712,6 +153799,22 @@ int InputArchive::read(char *obuf, int len)
 	int nr = 0;
 	///myprintf("Faccio read di       %d offset %d\n",len,off);
 	
+	if (!rp_buchi.empty())
+	{
+		int64_t inizio= 0;
+		const unsigned i= qualeparte(off, inizio);
+		if (i >= sz.size())
+			return 0;
+		if (rp_buchi.count(i))
+		{
+			const int n= (int)std::min((int64_t)len, sz[i] - (off - inizio));
+			memset(obuf, 0, n);
+			off+= n;
+			return n;
+		}
+		if ((!uses_franzen) && (fp_parte != i))
+			seek(off, SEEK_SET);
+	}
 	// Step 1: Read data (either via Franzen or direct fread)
 #ifndef NOFRANZEN
 	if (uses_franzen)
@@ -150736,6 +153839,17 @@ int InputArchive::read(char *obuf, int len)
 		franzcri* my_franzen = franzen_parte(parte);
 		if (my_franzen == NULL)
 		{
+			if ((parte > 0) && (fn == g_rp_salvanome))
+			{
+				const int n= (int)std::min((int64_t)len, sz[parte] - (off - inizio));
+				memset(obuf, 0, n);
+				off+= n;
+				rp_buchi.insert(parte);
+				pthread_mutex_lock(&g_franzen_chiavi_mutex);
+				++g_franzen_lettirotti;
+				pthread_mutex_unlock(&g_franzen_chiavi_mutex);
+				return n;
+			}
 			error("Franzen decryption not available");
 			return 0;
 		}
@@ -150758,7 +153872,9 @@ int InputArchive::read(char *obuf, int len)
 			actual_len = (int)(sz[parte] - dentro);
 		}
 
-		if (!my_franzen->read_at_to(obuf, actual_len, dentro))
+		int64_t	   rotti= 0; /// 66.8f: the blocks that do not decrypt: zeros, the good ones around them as they are
+		const bool letti= my_franzen->read_at_to(obuf, actual_len, dentro, &rotti);
+		if ((!letti) || (rotti > 0))
 		{
 			/*
 				65.11l: a block that cannot be decrypted (a damaged file) is NOT the end of the archive.
@@ -150769,7 +153885,8 @@ int InputArchive::read(char *obuf, int len)
 			*/
 			myprintf("43282! Error read_at_to (off=%lld, len=%d, actual_len=%d, part=%d, inside=%lld, data_size=%lld)\n",
 					 (long long)off, len, actual_len, (int)parte + 1, (long long)dentro, (long long)sz[parte]);
-			memset(obuf, 0, (size_t)actual_len);
+			if (!letti)
+				memset(obuf, 0, (size_t)actual_len);
 			pthread_mutex_lock(&g_franzen_chiavi_mutex);
 			g_franzen_lettirotti++;
 			pthread_mutex_unlock(&g_franzen_chiavi_mutex);
@@ -151003,6 +154120,8 @@ void InputArchive::seek(int64_t p, int whence)
 		i	   = (unsigned)sz.size() - 1;
 		inizio-= sz[i];
 	}
+	if ((!rp_buchi.empty()) && rp_buchi.count(i))
+		return;
 	/// 65.25z22: in the part that is open already it was closed and opened again, at every seek: 5 times a part only to
 	/// list the archive (an antivirus, a share: each one costs)
 	if ((i == fp_parte) && (fp != FPNULL) && (off >= inizio))
@@ -151013,7 +154132,7 @@ void InputArchive::seek(int64_t p, int whence)
 		fseeko(fp, off - inizio, SEEK_SET);
 		return;
 	}
-	const string next = subpart(fn, i + 1);
+	const string next = (g_rp_salvaparti && (fn == g_rp_salvanome)) ? filepartnames[i] : subpart(fn, i + 1);
 	fp_parte = 0xFFFFFFFF;
 	myfclose(&fp);
 	fp = myfopen(next.c_str(), RB);
@@ -158956,11 +162075,11 @@ static bool foto_comprimi(StringBuffer *i_in, StringBuffer *o_out, const string 
 	return true;
 }
 /// a (its threads, and -t1): a block of the data, the ones of JPEG too
-static void blocco_comprimi(StringBuffer *i_in, StringBuffer *o_out, const string &i_metodo, const char *i_nome, const char *i_commento)
+static void blocco_comprimi(StringBuffer *i_in, StringBuffer *o_out, const string &i_metodo, const char *i_nome, const char *i_commento, libzpaq::BlockProgress *i_progresso= 0) /// 66.8b: i_progresso
 {
 	if (i_metodo[0] != 'K')
 	{
-		libzpaq::compressBlock(i_in, o_out, i_metodo.c_str(), i_nome, i_commento);
+		libzpaq::compressBlock(i_in, o_out, i_metodo.c_str(), i_nome, i_commento, true, i_progresso);
 		return;
 	}
 	const int64_t prima= (int64_t)i_in->size();
@@ -159152,9 +162271,9 @@ struct foto_blocchi
 	void	 scrive(unsigned, unsigned, size_t) {}
 	void	 metodo(string &) const {}
 };
-static void blocco_comprimi(StringBuffer *i_in, StringBuffer *o_out, const string &i_metodo, const char *i_nome, const char *i_commento)
+static void blocco_comprimi(StringBuffer *i_in, StringBuffer *o_out, const string &i_metodo, const char *i_nome, const char *i_commento, libzpaq::BlockProgress *i_progresso= 0) /// 66.8b: i_progresso
 {
-	libzpaq::compressBlock(i_in, o_out, i_metodo.c_str(), i_nome, i_commento);
+	libzpaq::compressBlock(i_in, o_out, i_metodo.c_str(), i_nome, i_commento, true, i_progresso);
 }
 static void foto_attendi(const string &) {}
 #endif /// KOMLAEND
@@ -177439,7 +180558,7 @@ class Jidac
 	int kill();						   // align to archive
 	int utf();						   // check-sanitize strange filename
 	int test();						   // test, return 1 if error else 0
-	int verify(bool i_readfile, franzrisultati *i_risultati= NULL); // verify onfilesystem, return 1 if error else 0. 66.5j: i_risultati, its verdicts in that report (t -verify), else its own
+	int verify(bool i_readfile, franzrisultati *i_risultati= NULL, bool i_dopoadd= false); // verify onfilesystem, return 1 if error else 0. 66.5j: i_risultati, its verdicts in that report (t -verify), else its own
 	int consolidate(string i_archive); // concat files into one
 	int summa();					   // get hash / or sum
 	int pocaram(franzpocaram &io_conta); /// 65.15a: x -lowram, the passes
@@ -177933,6 +181052,11 @@ class Jidac
 	int	 indiceparti(const string &i_registro, int &o_ultima); /// 66.2k
 	int	 gestiscisingleormultipart();
 	bool franzenmettivia(const string &i_parte);
+	void tieninonletti(); /// 66.8j
+	string nomedisco(const string &i_nome); /// 66.8l
+	string nomescandito(const string &i_nome); /// 66.8m
+	bool   filtrato(const string &i_nome, int64_t i_size); /// 66.8m
+	void   testverify_esclusi(int64_t &o_file, int64_t &o_cartelle); /// 66.8m
 #ifdef unix
 	void scannonletto(const char *i_where, const string &i_path, int i_errno);
 #endif
@@ -179619,7 +182743,7 @@ static curl_socket_t presa_curlapri(void *, curlsocktype, struct curl_sockaddr *
 }
 #endif // corresponds to #ifndef (#ifndef _WIN32)
 
-#ifndef NOFRANZEN
+#ifndef NOWIREGUARD
 /// 66.7a: -wireguard X. The connections of SFTP (libcurl) and SSH (libssh) go through a tunnel of WireGuard made inside
 /// the program (franzwireguard): no driver, no administrator, no route of this computer touched. Opened by the first
 /// connection, closed at the end. What cannot go through it fails: never outside of the tunnel. Not for cloudgoogle,
@@ -183187,7 +186311,7 @@ static int smb_parametri(std::string &io_dove)
 	g_smb= true;
 	return 0;
 }
-#ifndef NOFRANZEN
+#ifndef NOWIREGUARD
 /// franzsmb asks for a connection: inside the tunnel of -wireguard
 static franzsm::presa smb_tunnel(void *, const std::string &i_server, int i_porta, int, std::string &o_errore)
 {
@@ -183219,7 +186343,7 @@ static bool smb_nonvuole(uint32_t i_stato)
 /// asked again for a minute
 static bool smb_apri(franzsmb &o_smb, std::string &o_errore, bool i_aspetta= true)
 {
-#ifndef NOFRANZEN
+#ifndef NOWIREGUARD
 	if (g_wireguard != "")
 		o_smb.collega= smb_tunnel;
 #endif
@@ -183255,7 +186379,7 @@ static bool smb_apri(franzsmb &o_smb, std::string &o_errore, bool i_aspetta= tru
 /// is made anyway, and the upload tries again
 static void smb_prova()
 {
-#ifndef NOFRANZEN
+#ifndef NOWIREGUARD
 	if ((g_wireguard != "") && (!g_tunneldetto)) /// 46879: no tunnel, it was just said
 		return;
 #endif
@@ -183278,7 +186402,7 @@ static void smb_prova()
 		color_restore();
 	}
 	g_smbrifiuto= ""; /// after the add: hours, and somebody can have put it right
-#ifndef NOFRANZEN
+#ifndef NOWIREGUARD
 	if (g_wireguard != "") /// not left open during the add: see tunnel_controlla()
 	{
 		pthread_mutex_lock(&g_tunnelchiave);
@@ -184377,7 +187501,7 @@ class zpaqfranzsftp2
 		if (conlibssh()) /// 66.7a: for this handle and for its copies
 			Kurl_easy_setopt(curl, CURLOPT_OPENSOCKETFUNCTION, presa_curlapri);
 #endif // corresponds to #ifndef (#ifndef _WIN32)
-#ifndef NOFRANZEN
+#ifndef NOWIREGUARD
 		/// 66.7a: for this handle and for its copies (duphandle). No proxy (ALL_PROXY): it would be reached instead of the host
 		if (g_wireguard != "")
 			if ((Kurl_easy_setopt(curl, CURLOPT_OPENSOCKETFUNCTION, tunnel_curlapri) != CURLE_OK) ||
@@ -187845,7 +190969,7 @@ void Jidac::changedtmapkey(string i_oldkey, string i_newkey)
 static string chiavewindows(const string &i_nome)
 {
 	string nome;
-	if (islongpath(i_nome))
+	if (islongpath(i_nome) || islonguncpath(i_nome))
 		nome= i_nome;
 	else
 	{
@@ -191027,7 +194151,7 @@ uint32_t Jidac::collisioniwindows()
 			int		 numero= 0;
 			do
 			{
-				nuovo = nomecollisione(p->first, ++numero, !islongpath(nome));
+				nuovo = nomecollisione(p->first, ++numero, !(islongpath(nome) || islonguncpath(nome)));
 				hnuovo= hashastringa(chiavewindows(rename(nuovo)));
 			} while (std::binary_search(tutti.begin(), tutti.end(), hnuovo) || (visti.count(hnuovo) > 0));
 			visti.insert(hnuovo);
@@ -191136,7 +194260,11 @@ uint32_t Jidac::sanitizzawindows()
 	section: progress
 */
 static bool g_progressoscritto= false; /// 65.24z14: print_progress showed a line (the last one of an extraction: at 100%)
-void print_progress(int64_t ts, int64_t td, int64_t i_scritti, int i_percentuale)
+/// 66.8b: i_codifica = the progress of a by the coding (progresso_add, that calls once a second). A line at every call,
+/// from the first byte, and the ETA even when it is days (a big -m5, or its first second). i_finito: the last line, at 100%
+/// 66.8c: its numbers are all of the caller: i_eta (s), i_velocita (bytes/s), i_proiezione (the size at the end). The line
+/// has always the same shape: not the percentage of the reading of the file, that runs ahead of the coding
+void print_progress(int64_t ts, int64_t td, int64_t i_scritti, int i_percentuale, bool i_codifica= false, bool i_finito= false, double i_eta= -1.0, int64_t i_velocita= 0, int64_t i_proiezione= 0)
 {
     static int64_t ultimi_secondi     = 0;
     static int     ultima_percentuale = 0;
@@ -191147,7 +194275,7 @@ void print_progress(int64_t ts, int64_t td, int64_t i_scritti, int i_percentuale
     // Parameter validation
     if (td > ts)
         td = ts;
-    if (td < 1000000)
+    if (i_codifica ? (td <= 0) : (td < 1000000))
         return;
 
     // Time calculation
@@ -191158,17 +194286,21 @@ void print_progress(int64_t ts, int64_t td, int64_t i_scritti, int i_percentuale
 
     // ETA calculation (estimated remaining time)
     double eta = 0.001 * tempo_trascorso * (ts - td) / (td + 1.0);
-    if (eta >= 350000)
+    if (i_codifica && (i_eta >= 0))
+        eta = i_eta;
+    if ((!i_codifica) && (eta >= 350000))
         return; // Reasonable limit per ETA (circa 4 giorni)
+    if (eta > 2147483647.0) /// 66.8b: within the int of the telemetry
+        eta = 2147483647.0;
 
-    int percentuale = (int)(td * 100.0 / (ts + 0.5));
+    int percentuale = i_finito ? 100 : (int)(td * 100.0 / (ts + 0.5));
 
     // CATPAQ MODE: emette telemetria strutturata su stdout e ritorna.
     // @SPK@PRG@ = pakka/add  (percentuale per-file + dati globali)
     // @SPK@EXT@ = x/t        (percentuale globale diretta td/ts)
     if (flagcatpaqmode)
     {
-        if (secondi != ultimi_secondi)
+        if (i_codifica || (secondi != ultimi_secondi))
         {
             ultimi_secondi = secondi;
             if (flagjson) /// 65.21b
@@ -191211,7 +194343,7 @@ void print_progress(int64_t ts, int64_t td, int64_t i_scritti, int i_percentuale
     else
     {
         // Detailed mode - update every second
-        if (secondi != ultimi_secondi)
+        if (i_codifica || (secondi != ultimi_secondi))
         {
             ultimi_secondi = secondi;
 
@@ -191219,12 +194351,22 @@ void print_progress(int64_t ts, int64_t td, int64_t i_scritti, int i_percentuale
             int64_t projection = ts;
             if ((command == 'a' || command == 'g' || command == 'q' || command == 'Z') && (ts > 0))
                 projection = (int64_t)(i_scritti / (1.0 * td / ts));
+            int64_t velocita = td / secondi;
+            if (i_codifica)
+            {
+                projection = i_proiezione;
+                velocita   = i_velocita;
+            }
 
             // Time format: HH:MM:SS
             int    ore          = (int)(eta / 3600);
             int    minuti       = (int)(eta / 60) % 60;
             int    sec          = (int)eta % 60;
             double perc_precisa = td * 100.0 / (ts + 0.5);
+            if (i_finito)
+                perc_precisa = 100.0;
+            else if (i_codifica && (perc_precisa > 99.99))
+                perc_precisa = 99.99; /// 66.8b: 100% only after the last block
 
             // Determine output and format
             bool usa_stderr = flagwriteonconsole;
@@ -191234,29 +194376,29 @@ void print_progress(int64_t ts, int64_t td, int64_t i_scritti, int i_percentuale
             {
                 const char *formato;
 
-                if (i_percentuale > 0)
+                if ((i_percentuale > 0) && (!i_codifica))
                 {
                     // Con percentuale esterna
                     formato = "(%03d%%) %6.2f%% %02d:%02d:%02d  (%10s)->(%10s)=>(%10s) %10s/s\r";
 
                     if (usa_stderr)
                         fprintf(stderr, formato, i_percentuale, perc_precisa, ore, minuti, sec,
-                                tohuman(td), tohuman2(i_scritti), tohuman3(projection), tohuman4(td / secondi));
+                                tohuman(td), tohuman2(i_scritti), tohuman3(projection), tohuman4(velocita));
                     else
                         myprintf(formato, i_percentuale, perc_precisa, ore, minuti, sec,
-                                 tohuman(td), tohuman2(i_scritti), tohuman3(projection), tohuman4(td / secondi));
+                                 tohuman(td), tohuman2(i_scritti), tohuman3(projection), tohuman4(velocita));
                 }
-                else if (i_scritti > 0)
+                else if ((i_scritti > 0) || i_codifica)
                 {
                     // Without external percentage, but with data written
                     formato = "       %6.2f%% %02d:%02d:%02d  (%10s)->(%10s)=>(%10s) %10s/s\r";
 
                     if (usa_stderr)
                         fprintf(stderr, formato, perc_precisa, ore, minuti, sec,
-                                tohuman(td), tohuman2(i_scritti), tohuman3(projection), tohuman4(td / secondi));
+                                tohuman(td), tohuman2(i_scritti), tohuman3(projection), tohuman4(velocita));
                     else
                         myprintf(formato, perc_precisa, ore, minuti, sec,
-                                 tohuman(td), tohuman2(i_scritti), tohuman3(projection), tohuman4(td / secondi));
+                                 tohuman(td), tohuman2(i_scritti), tohuman3(projection), tohuman4(velocita));
                 }
                 else
                 {
@@ -191265,10 +194407,10 @@ void print_progress(int64_t ts, int64_t td, int64_t i_scritti, int i_percentuale
 
                     if (usa_stderr)
                         fprintf(stderr, formato, perc_precisa, ore, minuti, sec,
-                                tohuman(td), tohuman2(projection), tohuman3(td / secondi));
+                                tohuman(td), tohuman2(projection), tohuman3(velocita));
                     else
                         myprintf(formato, perc_precisa, ore, minuti, sec,
-                                 tohuman(td), tohuman2(projection), tohuman3(td / secondi));
+                                 tohuman(td), tohuman2(projection), tohuman3(velocita));
                 }
                 g_progressoscritto = true;
             }
@@ -191875,9 +195017,9 @@ static const franz_helpriga g_helprighetutte[]=
 	HIT(102, 0x95522BCA, "Crea un backup multiparte robusto"),
 	HRU(102, 0x95522BCA, "Создать надёжный многотомный backup"),
 	/// franzencommand
-	HU(103, "franzencommand", "CMD franzen", "Encrypt/decrypt files using ChaCha20-Poly1305 (franzsodium, built in)|Auto-detects operation: encrypts non-franzen, decrypts franzen files|Output name auto-generated if -to not specified"),
-	HIT(103, 0x0258A2F4, "Cifra/decifra file con ChaCha20-Poly1305 (franzsodium, interno)|Capisce da solo l'operazione: cifra i|non franzen, decifra i file franzen|Nome di output generato da solo se manca -to"),
-	HRU(103, 0x0258A2F4, "Шифрование/расшифровка ChaCha20-Poly1305 (franzsodium, встроенный)|Операция определяется сама: шифрует|не-franzen, расшифровывает файлы franzen|Имя выходного файла создаётся автоматически, если не указан -to"),
+	HU(103, "franzencommand", "CMD franzen", "Encrypt/decrypt files using ChaCha20-Poly1305|Auto-detects operation: encrypts non-franzen, decrypts franzen files|Output name auto-generated if -to not specified"),
+	HIT(103, 0x83FBF602, "Cifra/decifra file con ChaCha20-Poly1305|Capisce da solo l'operazione: cifra i|non franzen, decifra i file franzen|Nome di output generato da solo se manca -to"),
+	HRU(103, 0x83FBF602, "Шифрование/расшифровка ChaCha20-Poly1305|Операция определяется сама: шифрует|не-franzen, расшифровывает файлы franzen|Имя выходного файла создаётся автоматически, если не указан -to"),
 	HU(104, "franzencommand", "-franzen PWD", "Password for Franzen encryption/decryption"),
 	HIT(104, 0x48E4F7B4, "Password per cifrare/decifrare con Franzen"),
 	HRU(104, 0x48E4F7B4, "Пароль для шифрования/расшифровки Franzen"),
@@ -191958,9 +195100,9 @@ static const franz_helpriga g_helprighetutte[]=
 	HU(128, "testbackup", "-ssd", "Multithread (for SSDs, do NOT use on spinning drives)"),
 	HIT(128, 0xCF7D877E, "Multithread (per gli SSD, NON usare su dischi meccanici)"),
 	HRU(128, 0xCF7D877E, "Многопоточно (для SSD, НЕ использовать на HDD)"),
-	HU(129, "testbackup", "-paranoid", "Compare index vs chunks (require password if encrypted)|(-key X and/or -franzen X: the ones given to backup)"),
-	HIT(129, 0x66B22568, "Confronta indice e pezzi (serve la password se cifrato)|(-key X e/o -franzen X: quelli dati a backup)"),
-	HRU(129, 0x66B22568, "Сравнить индекс с кусками (нужен пароль, если зашифровано)|(-key X и/или -franzen X: те же, что для backup)"),
+	HU(129, "testbackup", "-paranoid", "Open the archive: is the index whole, is a part cut, index vs|chunks. If encrypted it asks for the password (or -key X|and/or -franzen X: the ones given to backup)"),
+	HIT(129, 0x735393E0, "Apre l'archivio: indice intero, parti tagliate, indice|contro pezzi. Se cifrato chiede la password (o -key X|e/o -franzen X: quelle date a backup)"),
+	HRU(129, 0x735393E0, "Открыть архив: цел ли индекс, не обрезаны ли части, индекс|против кусков. Если зашифровано, спросит пароль (или -key X|и/или -franzen X: те же, что для backup)"),
 	HU(130, "testbackup", "-verbose", "Show more things"),
 	HIT(130, 0x09D57E62, "Mostra piu' cose"),
 	HRU(130, 0x09D57E62, "Показать больше"),
@@ -192067,6 +195209,9 @@ static const franz_helpriga g_helprighetutte[]=
 	HU(163, "email", "-mailinsecure", "Do NOT verify the certificate (tests only)"),
 	HIT(163, 0x58797A7A, "NON verifica il certificato (solo per prove)"),
 	HRU(163, 0x58797A7A, "НЕ проверять сертификат (только для тестов)"),
+	HU(2126, "email", "-openssl", "Use system OpenSSL for e-mail and Proxmox"), /// 66.8h
+	HIT(2126, 0xA3A0BB93, "Usa OpenSSL di sistema per e-mail e Proxmox"),
+	HRU(2126, 0xA3A0BB93, "Использовать системную OpenSSL для почты и Proxmox"),
 	HU(164, "email", "-mailtimeout SEC", "Network timeout (default 30)"),
 	HIT(164, 0x375034ED, "Timeout di rete (default 30)"),
 	HRU(164, 0x375034ED, "Сетевой тайм-аут (по умолчанию 30)"),
@@ -193405,18 +196550,18 @@ static const franz_helpriga g_helprighetutte[]=
 	HIT(450, 0x3BC26004, "Scarta le ultime versioni di un .zpaq (riduce la dimensione)"),
 	HRU(450, 0x3BC26004, "Отбросить последние версии .zpaq (уменьшить размер)"),
 	/// repack (65.16a)
-	HU(1809, "repack", "CMD repack", "A new archive with only some versions of another one|What they do not use is thrown away, the rest is decompressed, checked|and compressed again (-m): every version taken = the archive in another method|Versions: 1,5,10-20 (version 1, version 5, from 10 to 20)|7-last (from 7 to the last one), 47last (the last 47), last (the last one)|By date: 7d4w12my = the last version of each of the newest 7 days,|4 weeks, 12 months, and of every year (h d w m y; no number: all)|(-n X: the last X kept too, default 10; -test: what would be kept)|Written only if ALL checks: read again, every block decompressed,|every version compared with the one it comes from"),
-	HIT(1809, 0x998E17D9, "Un archivio nuovo con solo alcune versioni di un altro|Quello che non usano si butta, il resto si decomprime, si controlla|e si comprime di nuovo (-m): tutte le versioni = l'archivio in un altro metodo|Versioni: 1,5,10-20 (la versione 1, la 5, dalla 10 alla 20)|7-last (dalla 7 all'ultima), 47last (le ultime 47), last (l'ultima)|Per data: 7d4w12my = l'ultima versione di ognuno dei 7 giorni piu' recenti,|4 settimane, 12 mesi, e di ogni anno (h d w m y; senza numero: tutti)|(-n X: tenute anche le ultime X, di default 10; -test: cosa si terrebbe)|Scritto solo se TUTTO torna: riletto, ogni blocco decompresso,|ogni versione confrontata con quella da cui viene"),
-	HRU(1809, 0x998E17D9, "Новый архив только с некоторыми версиями другого|Неиспользуемое ими выбрасывается, остальное распаковывается,|проверяется и сжимается заново (-m): все версии = архив другим методом|Версии: 1,5,10-20 (версия 1, версия 5, с 10 по 20)|7-last (с 7-й до последней), 47last (последние 47), last (последняя)|По дате: 7d4w12my = последняя версия каждого из 7 последних дней,|4 недель, 12 месяцев и каждого года (h d w m y; без числа: все)|(-n X: последние X тоже сохраняются, по умолчанию 10; -test: что будет сохранено)|Записывается, только если ВСЁ сходится: перечитывается, каждый блок|распаковывается, каждая версия сравнивается с исходной"),
+	HU(1809, "repack", "CMD repack", "Check the entire archive, including discarded versions.|Write the selected versions and verify the result before renaming.|Use -force to recover verified files from a damaged archive.|Versions 1,5,10-20 (version 1, version 5, from 10 to 20)|7-last (from 7 to the last one), 47last (the last 47), last (the last one)|By date: 7d4w12my = the last version of each of the newest 7 days,|4 weeks, 12 months, and of every year (h d w m y; no number: all)|(-n X: the last X kept too, default 10; -test: what would be kept)"),
+	HIT(1809, 0x672B2167, "Controlla tutto l'archivio, comprese le versioni scartate.|Scrive le versioni scelte e verifica il risultato prima di rinominarlo.|Con -force recupera i file verificati da un archivio danneggiato.|Versioni 1,5,10-20 (la versione 1, la 5, dalla 10 alla 20)|7-last (dalla 7 all'ultima), 47last (le ultime 47), last (l'ultima)|Per data: 7d4w12my = ultima versione di ciascuno degli ultimi 7 giorni,|4 settimane, 12 mesi, e di ogni anno (h d w m y; senza numero: tutti)|(-n X: tenute anche le ultime X, di default 10; -test: cosa si terrebbe)"),
+	HRU(1809, 0x672B2167, "Проверяет весь архив, включая отброшенные версии.|Записывает выбранные версии и проверяет результат до переименования.|С -force восстанавливает проверенные файлы из повреждённого архива.|Версии 1,5,10-20 (версия 1, версия 5, с 10 по 20)|7-last (с 7-й до последней), 47last (последние 47), last (последняя)|По дате: 7d4w12my = последняя версия каждого из 7 последних дней,|4 недель, 12 месяцев и каждого года (h d w m y; без числа: все)|(-n X сохраняет и последние X версий, по умолчанию 10)|-test показывает выбор версий"),
 	HU(1810, "repack", "-to new.zpaq", "The new archive (one file)"),
 	HIT(1810, 0x458B051D, "L'archivio nuovo (un file solo)"),
 	HRU(1810, 0x458B051D, "Новый архив (один файл)"),
 	HU(1811, "repack", "-m X", "Its method (default -m8l, -m1 without zstd)"), /// 65.22s: -m8l
 	HIT(1811, 0x5D1F800E, "Il suo metodo (di default -m8l, -m1 senza zstd)"),
 	HRU(1811, 0x5D1F800E, "Его метод (по умолчанию -m8l, -m1 без zstd)"),
-	HU(1812, "repack", "-force", "Replace -to if it is there (at the end, when all is good)"),
-	HIT(1812, 0x3A2D25C7, "Sostituisce -to se c'e' (alla fine, se tutto va bene)"),
-	HRU(1812, 0x3A2D25C7, "Заменить -to, если он есть (в конце, когда всё в порядке)"),
+	HU(1812, "repack", "-force", "Replace -to if it is there (at the end, when all is good)|A damaged archive: a new one with ONLY what is good of it|(rc 2, what is lost is listed; it never replaces a -to)"),
+	HIT(1812, 0x4EAD3988, "Sostituisce -to se c'e' (alla fine, se tutto va bene)|Un archivio rovinato: uno nuovo con SOLO cio' che e' buono|(rc 2, elenca il perso; non sostituisce mai un -to)"),
+	HRU(1812, 0x4EAD3988, "Заменить -to, если он есть (в конце, когда всё в порядке)|Повреждённый архив: новый ТОЛЬКО с тем, что цело|(rc 2, потери перечислены; -to не заменяется никогда)"),
 	HU(1813, "repack", "-key X", "AES password of the archive (the output keeps it, without -key2)"),
 	HIT(1813, 0x765EB3C9, "Password AES dell'archivio (l'uscita la tiene, senza -key2)"),
 	HRU(1813, 0x765EB3C9, "Пароль AES архива (вывод сохраняет его без -key2)"),
@@ -193444,9 +196589,15 @@ static const franz_helpriga g_helprighetutte[]=
 	HU(1836, "repack", "-test", "What would be kept, and why: nothing written (no -to needed)"),
 	HIT(1836, 0x6495D9A1, "Cosa si terrebbe, e perche': non scrive nulla (senza -to)"),
 	HRU(1836, 0x6495D9A1, "Что будет сохранено и почему: ничего не пишется (без -to)"),
-	HU(1841, "repack", "-quick", "Blocks whose data are all kept: copied as they are|(not decompressed: their bytes checked); -m for the others"),
-	HIT(1841, 0x919DEDB0, "Blocchi con tutti i dati tenuti: copiati come sono|(non decompressi: controllati i loro byte); -m per gli altri"),
-	HRU(1841, 0x919DEDB0, "Блоки, все данные которых сохраняются: копируются как есть|(не распаковываются: сверяются их байты); -m для остальных"),
+	HU(1841, "repack", "-quick", "Check the whole archive, including discarded versions.|Copy complete retained blocks without recompressing.|Use -m for partial blocks. Can be combined with a hasher."),
+	HIT(1841, 0xDC62F346, "Controlla tutto l'archivio, anche le versioni scartate.|Copia i blocchi interi senza ricomprimerli.|Usa -m per i blocchi parziali. Ammette anche un hash."),
+	HRU(1841, 0xDC62F346, "Проверяет весь архив, включая отброшенные версии.|Копирует целые блоки без повторного сжатия.|Для частичных блоков — -m. Можно указать хеш."),
+	HU(2119, "repack", "-blake3 -sha256...", "Change the file hash after checking the old hash and CRC-32.|A mismatch stops repack unless -force is given.|Recompress unless -quick or -rehash is given."),
+	HIT(2119, 0x885B35A7, "Cambia hash dopo la verifica del vecchio hash e del CRC-32.|Un errore ferma repack salvo con -force.|Ricomprime salvo con -quick o -rehash."),
+	HRU(2119, 0x885B35A7, "Меняет хеш после проверки старого хеша и CRC-32.|При ошибке останавливается, кроме режима -force.|Сжимает заново без -quick или -rehash."),
+	HU(2120, "repack", "-rehash", "Change file hashes (default XXHASH64B).|Check all versions and copy whole blocks as with -quick.|Recompress partial blocks with -m."),
+	HIT(2120, 0x07E0C636, "Cambia gli hash dei file (predefinito XXHASH64B).|Controlla tutte le versioni e copia i blocchi interi|come -quick. Ricomprime i blocchi parziali con -m."),
+	HRU(2120, 0x07E0C636, "Меняет хеши файлов (по умолчанию XXHASH64B).|Проверяет все версии и копирует целые блоки как -quick.|Частичные блоки сжимаются заново с -m."),
 	HESEMPI("repack", 'b'),
 	HE(1815, "repack", "The first and the last version", "repack z:\\1.zpaq 1,last -to z:\\2.zpaq"),
 	HIT(1815, 0xC6D93BD0, "La prima e l'ultima versione"),
@@ -193484,6 +196635,12 @@ static const franz_helpriga g_helprighetutte[]=
 	HE(1843, "repack", "The same, by its other name purge", "purge z:\\1.zpaq 7d4w12my -to z:\\2.zpaq"),
 	HIT(1843, 0x4B947965, "Lo stesso, col suo altro nome purge"),
 	HRU(1843, 0x4B947965, "То же, под другим именем purge"),
+	HE(2121, "repack", "One kind of hash (data copied)", "repack z:\\1.zpaq -to z:\\2.zpaq -all -rehash -blake3"),
+	HIT(2121, 0xDBFFDDCB, "Un solo tipo di hash (dati copiati)"),
+	HRU(2121, 0xDBFFDDCB, "Один вид хеша (данные копируются)"),
+	HE(2123, "repack", "Save what is good of a damaged one", "repack z:\\1.zpaq -to z:\\2.zpaq -all -force"),
+	HIT(2123, 0xD96DAEA4, "Salva cio' che e' buono di uno rovinato"),
+	HRU(2123, 0xD96DAEA4, "Спасти целое из повреждённого"),
 	HE(1823, "repack", "AES => plain", "repack z:\\1.zpaq -to z:\\2.zpaq -all -key old -key2 ."),
 	HIT(1823, 0x9D194AF3, "AES => in chiaro"),
 	HRU(1823, 0x9D194AF3, "AES => без шифрования"),
@@ -193864,6 +197021,12 @@ static const franz_helpriga g_helprighetutte[]=
 	HU(2114, "a", "-jit2", "Faster -m3 -m4 -m5: new JIT for modern CPUs (AVX2, SSE4.1). Same archives"), /// 66.7c
 	HIT(2114, 0x9486235F, "Piu' veloce con -m3 -m4 -m5: JIT nuovo per CPU moderne (AVX2, SSE4.1). Stessi archivi"),
 	HRU(2114, 0x9486235F, "Быстрее с -m3 -m4 -m5: новый JIT для современных CPU (AVX2, SSE4.1). Те же архивы"),
+	HU(2127, "a", "-jitarm", "Faster -m3 -m4 -m5 on 64 bit ARM (Linux, Mac): a JIT for these CPUs. Same archives"), /// 66.8p
+	HIT(2127, 0x29E49268, "Piu' veloce -m3 -m4 -m5 su ARM a 64 bit (Linux, Mac): un JIT. Stessi archivi"),
+	HRU(2127, 0x29E49268, "Быстрее -m3 -m4 -m5 на 64-битных ARM (Linux, Mac): JIT. Те же архивы"),
+	HU(2132, "a", "-ssd", "Small files (under 4 MB) read by up to 8 threads. SSD/NVMe only. Same archive"), /// 66.8r
+	HIT(2132, 0x47D23D28, "File piccoli (sotto 4 MB) letti da 8 thread. Solo SSD/NVMe. Stesso archivio"),
+	HRU(2132, 0x47D23D28, "Малые файлы (до 4 МБ) читают до 8 потоков. Только SSD/NVMe. Тот же архив"),
 	HU(536, "a", "-frugal", "Use less RAM (with mixed hashes too, from 65.15a)"), /// 65.15a: the records of the index are no more cut to 50/76 bytes
 	HIT(536, 0x73DEEA21, "Usa meno RAM (anche con hash misti, dalla 65.15a)"),
 	HRU(536, 0x73DEEA21, "Меньше RAM (и со смешанными хешами, с 65.15a)"),
@@ -194751,6 +197914,12 @@ losetup -d /dev/loop0
 	HU(2115, "x", "-jit2", "Faster on archives made with -m3 -m4 -m5: new JIT for modern CPUs (AVX2, SSE4.1)"), /// 66.7c
 	HIT(2115, 0x1E3A0CFB, "Piu' veloce sugli archivi fatti con -m3 -m4 -m5: JIT nuovo per CPU moderne (AVX2, SSE4.1)"),
 	HRU(2115, 0x1E3A0CFB, "Быстрее для архивов -m3 -m4 -m5: новый JIT для современных CPU (AVX2, SSE4.1)"),
+	HU(2128, "x", "-jitarm", "Faster on 64 bit ARM (Linux, Mac), on archives made with -m1...-m5: a JIT for these CPUs"), /// 66.8p
+	HIT(2128, 0xAABF5DC0, "Piu' veloce su ARM a 64 bit (Linux, Mac), archivi -m1...-m5: JIT per queste CPU"),
+	HRU(2128, 0xAABF5DC0, "Быстрее на 64-битных ARM (Linux, Mac) с архивами от -m1...-m5: JIT для этих CPU"),
+	HU(2133, "x", "-ssd", "Small files (under 4 MB) written by up to 8 threads. SSD/NVMe only"), /// 66.8r
+	HIT(2133, 0x458FC883, "File piccoli (sotto 4 MB) scritti da 8 thread. Solo SSD/NVMe"),
+	HRU(2133, 0x458FC883, "Малые файлы (до 4 МБ) пишут до 8 потоков. Только SSD/NVMe"),
 	HU(1986, "x", "-firefox", "Firefox back (from a -firefox): what is there renamed|Firefox.001, never overwritten; -to user as -thunderbird"),
 	HIT(1986, 0x19B0D2C4, "Rimette Firefox (da un a -firefox): cio' che c'e' diventa|Firefox.001, mai sovrascritto; -to utente come -thunderbird"),
 	HRU(1986, 0x19B0D2C4, "Вернуть Firefox (из a -firefox): существующее|станет Firefox.001, без перезаписи; -to как у -thunderbird"),
@@ -195745,6 +198914,9 @@ losetup -d /dev/loop0
 	HU(2116, "t", "-jit2", "Faster on archives made with -m3 -m4 -m5: new JIT for modern CPUs (AVX2, SSE4.1)"), /// 66.7c
 	HIT(2116, 0x1E3A0CFB, "Piu' veloce sugli archivi fatti con -m3 -m4 -m5: JIT nuovo per CPU moderne (AVX2, SSE4.1)"),
 	HRU(2116, 0x1E3A0CFB, "Быстрее для архивов -m3 -m4 -m5: новый JIT для современных CPU (AVX2, SSE4.1)"),
+	HU(2129, "t", "-jitarm", "Faster on 64 bit ARM (Linux, Mac), on archives made with -m1...-m5: a JIT for these CPUs"), /// 66.8p
+	HIT(2129, 0xAABF5DC0, "Piu' veloce su ARM a 64 bit (Linux, Mac), archivi -m1...-m5: JIT per queste CPU"),
+	HRU(2129, 0xAABF5DC0, "Быстрее на 64-битных ARM (Linux, Mac) с архивами от -m1...-m5: JIT для этих CPU"),
 	HU(1032, "t", "-ssd", "Run multithread CRC-32 rebuilder / pre .franzen check\n"),
 	HIT(1032, 0xC11E7455, "Ricostruttore multithread dei CRC-32|  / controllo prima di .franzen\n"),
 	HRU(1032, 0xC11E7455, "Многопоточное восстановление CRC-32|  / проверка перед .franzen\n"),
@@ -197739,15 +200911,24 @@ losetup -d /dev/loop0
 	HIT(1572, 0xC51E8E51, "memzero su libsodium (solo placebo)"),
 	HRU(1572, 0xC51E8E51, "memzero в libsodium (просто плацебо)"),
 #ifndef NOFRANZEN
+#ifndef USE_LIBSODIUM
 	HRIGA(1916, "*voodoo", 'o', "-franzsodium", "Franzen with franzsodium, built in: the default (it wins on -libsodium)"), /// 65.18c, 65.18e default
 	HIT(1916, 0xB61DA77F, "Franzen con franzsodium, interno: il default (vince su -libsodium)"),
 	HRU(1916, 0xB61DA77F, "Franzen со встроенным franzsodium: по умолчанию (важнее -libsodium)"),
-	HRIGA(1920, "*voodoo", 'o', "-libsodium", "Franzen with libsodium (external library), not franzsodium (built in)"), /// 65.18e
-	HIT(1920, 0x5436E831, "Franzen con libsodium (libreria esterna), non franzsodium (interno)"),
-	HRU(1920, 0x5436E831, "Franzen с libsodium (внешняя библиотека), не встроенный franzsodium"),
+#endif
+	HRIGA(1920, "*voodoo", 'o', "-libsodium", "Use system libsodium for Franzen"), /// 65.18e
+	HIT(1920, 0xBBFC63A2, "Usa libsodium di sistema per Franzen"),
+	HRU(1920, 0xBBFC63A2, "Использовать системную libsodium для Franzen"),
+#ifndef USE_LIBSODIUM
 	HRIGA(1918, "*voodoo", 'o', "-sodiumcheck", "Franzen: libsodium and franzsodium both, every result compared (debug)"), /// 65.18d
 	HIT(1918, 0x62050ED4, "Franzen: libsodium e franzsodium insieme, ogni risultato confrontato"),
 	HRU(1918, 0x62050ED4, "Franzen: libsodium и franzsodium вместе, каждый результат сравнивается"),
+#endif
+#endif
+#ifndef NOEMAIL
+	HRIGA(2124, "*voodoo", 'o', "-openssl", "Use system OpenSSL for e-mail and Proxmox"), /// 66.8h
+	HIT(2124, 0xA3A0BB93, "Usa OpenSSL di sistema per e-mail e Proxmox"),
+	HRU(2124, 0xA3A0BB93, "Использовать системную OpenSSL для почты и Proxmox"),
 #endif
 	HRIGA(1573, "*voodoo", 'o', "-repack F [X]", "Extract to new archive F with key X (default: none)"),
 	HIT(1573, 0x29A65CCC, "Estrae in un nuovo archivio F con|  la chiave X (default: nessuna)"),
@@ -198399,15 +201580,24 @@ losetup -d /dev/loop0
 	HIT(1756, 0xC51E8E51, "memzero su libsodium (solo placebo)"),
 	HRU(1756, 0xC51E8E51, "memzero в libsodium (просто плацебо)"),
 #ifndef NOFRANZEN
+#ifndef USE_LIBSODIUM
 	HTESTO(1917, "@flag", 'a', 0, "Franzen with franzsodium, built in: the default (it wins on -libsodium)"), /// 65.18c, 65.18e default
 	HIT(1917, 0xB61DA77F, "Franzen con franzsodium, interno: il default (vince su -libsodium)"),
 	HRU(1917, 0xB61DA77F, "Franzen со встроенным franzsodium: по умолчанию (важнее -libsodium)"),
-	HTESTO(1921, "@flag", 'a', 0, "Franzen with libsodium (external library), not franzsodium (built in)"), /// 65.18e
-	HIT(1921, 0x5436E831, "Franzen con libsodium (libreria esterna), non franzsodium (interno)"),
-	HRU(1921, 0x5436E831, "Franzen с libsodium (внешняя библиотека), не встроенный franzsodium"),
+#endif
+	HTESTO(1921, "@flag", 'a', 0, "Use system libsodium for Franzen"), /// 65.18e
+	HIT(1921, 0xBBFC63A2, "Usa libsodium di sistema per Franzen"),
+	HRU(1921, 0xBBFC63A2, "Использовать системную libsodium для Franzen"),
+#ifndef USE_LIBSODIUM
 	HTESTO(1919, "@flag", 'a', 0, "Franzen: libsodium and franzsodium both, every result compared (debug)"), /// 65.18d
 	HIT(1919, 0x62050ED4, "Franzen: libsodium e franzsodium insieme, ogni risultato confrontato"),
 	HRU(1919, 0x62050ED4, "Franzen: libsodium и franzsodium вместе, каждый результат сравнивается"),
+#endif
+#endif
+#ifndef NOEMAIL
+	HTESTO(2125, "@flag", 'a', 0, "Use system OpenSSL for e-mail and Proxmox"), /// 66.8h
+	HIT(2125, 0xA3A0BB93, "Usa OpenSSL di sistema per e-mail e Proxmox"),
+	HRU(2125, 0xA3A0BB93, "Использовать системную OpenSSL для почты и Proxmox"),
 #endif
 	HTESTO(1757, "@flag", 'a', 0, "pakka: every version of a file on its own line (catpaq)"),
 	HIT(1757, 0x138E09CC, "pakka: ogni versione di un file sulla sua riga (catpaq)"),
@@ -198451,6 +201641,9 @@ losetup -d /dev/loop0
 	HTESTO(1769, "@flag", 'a', 0, "No live map nor bars (every command): the classic lines"),
 	HIT(1769, 0xECCB0492, "Niente mappa ne' barre dal vivo (ogni comando): le righe classiche"),
 	HRU(1769, 0xECCB0492, "Без живой карты и полос (все команды): классические строки"),
+	HTESTO(2122, "@flag", 'a', 0, "repack: new hashes, the data copied as it is"),
+	HIT(2122, 0xA3961263, "repack: hash nuovi, i dati copiati come sono"),
+	HRU(2122, 0xA3961263, "repack: новые хеши, данные копируются как есть"),
 	HTESTO(1770, "@flag", 'a', 0, "ac, xc, f: choose on a screen (what to take, where to restore, what f does)"),
 	HIT(1770, 0x20C5102F, "ac, xc, f: sceglie a video (cosa prendere, dove ripristinare, cosa fa f)"),
 	HRU(1770, 0x20C5102F, "ac, xc, f: выбор на экране (что брать, куда восстанавливать, что делает f)"),
@@ -198508,6 +201701,12 @@ losetup -d /dev/loop0
 	HTESTO(2118, "@flag", 'a', 0, "As -jit2, without AVX2 (tests)"), /// 66.7c
 	HIT(2118, 0xFC5F1168, "Come -jit2, senza AVX2 (prove)"),
 	HRU(2118, 0xFC5F1168, "Как -jit2, без AVX2 (тесты)"),
+	HTESTO(2130, "@flag", 'a', 0, "JIT for 64 bit ARM, Linux and Mac (faster -m1...-m5)"), /// 66.8p
+	HIT(2130, 0x561449F0, "JIT per ARM a 64 bit, Linux e Mac (-m1...-m5 piu' veloci)"),
+	HRU(2130, 0x561449F0, "JIT для 64-битных ARM, Linux и Mac (быстрее -m1...-m5)"),
+	HTESTO(2131, "@flag", 'a', 0, "-key without the AES-NI of the CPU (slower, tests)"), /// 66.8q
+	HIT(2131, 0x74430D7F, "-key senza le AES-NI della CPU (piu' lento, prove)"),
+	HRU(2131, 0x74430D7F, "-key без AES-NI процессора (медленнее, тесты)"),
 	HTESTO(1784, "@flag", 'a', 0, "Do not use JIT"),
 	HIT(1784, 0x31802D0D, "Non usa il JIT"),
 	HRU(1784, 0x31802D0D, "Не использовать JIT"),
@@ -199978,8 +203177,8 @@ void Jidac::load_help_map()
 void Jidac::usage(bool i_flagdie= true)
 {
 	const char *base=
-#if defined(BUILD_FEDORA)
-		"Archiver w/dedup, no encryption"; /// 65.20b: no AES, no Franzen, no TLS
+#if defined(BUILD_FEDORA) && defined(NOFRANZEN)
+		"Archiver w/dedup, no encryption"; /// 65.20b: no AES, no Franzen
 #elif defined(ZPAQFULL)
 		"Top tier archiver w/dedup";
 #else
@@ -200293,15 +203492,193 @@ static string longpath_relativo(const string &i_originale)
 			return "";
 	return s;
 }
+/*
+	66.8i: a and t -longpath, the ONE place that makes of what was typed the two names of it: o_disco, the one for Windows, in
+	the extended form (//?/c:/folder, //?/UNC/server/share/folder), and o_archivio, the one in the archive, the very same
+	as without -longpath (c:/folder, //server/share/folder, folder). rename() puts the second in place of the first.
+	It was two different ways, local and UNC ("very limited support"), with these holes:
+	- a c:/very/long/file.txt was stored with the name of its FOLDER (the name of the file lost)
+	- dir/ and a star (or *.*), *.txt: refused. Now as without -longpath
+	- a //server/share without the final /, a \\\\?\\UNC\\server\\share: nothing at all, or a warning
+	- one name in the extended form with another that is not: -longpath did nothing for the second one
+	- a c:/folder that is empty: nothing (its own entry was never taken)
+	What is typed in the extended form stays so in the archive too, as it always was (an archive already made goes on)
+*/
+static void longpath_sorgente(const string &i_scritto, string &o_disco, string &o_archivio)
+{
+	string nome= i_scritto;
+	myreplaceall(nome, "\\", "/");
+	o_disco	  = nome;
+	o_archivio= nome;
+	if ((nome == "") || (nome.compare(0, 4, "//./") == 0)) /// (a device)
+		return;
+	size_t barra= nome.rfind('/');
+	if (((barra == string::npos) ? nome : nome.substr(barra + 1)) == "*.*") /// all of it, not only the names with a dot
+		nome.resize(nome.size() - 2);
+	const bool jolly= iswildcards(nome);
+	if (nome.compare(0, 4, "//?/") == 0)
+	{
+		if (((nome.size() == 6) && (nome[5] == ':')) || (islonguncpath(nome) && euncradice(senzaesteso(nome))))
+			nome+= "/";
+		o_disco	  = nome;
+		o_archivio= nome;
+		return;
+	}
+	/// the full name, and the relative one as it was typed (without the ./ in front)
+	string pieno   = nome;
+	string relativo= "";
+	if ((nome.size() == 2) && isalpha((unsigned char)nome[0]) && (nome[1] == ':'))
+		pieno+= "/"; /// c: is all of the drive, as before
+	else if (!(eunc(nome) || ((nome.size() > 2) && isalpha((unsigned char)nome[0]) && (nome[1] == ':') && (nome[2] == '/'))))
+	{
+		string corto= nome;
+		while (corto.compare(0, 2, "./") == 0)
+			corto= corto.substr(2);
+		if (jolly)
+		{
+			const string cartella= extractfilepath(corto);
+			if (((cartella == "") && (corto.find(':') == string::npos)) || (longpath_relativo(cartella) != ""))
+				relativo= corto;
+		}
+		else
+			relativo= longpath_relativo(nome);
+		pieno= relativetolongpath(nome);
+		myreplaceall(pieno, "\\", "/");
+	}
+	else if (percorso_dapulire(nome))
+	{
+		pieno= relativetolongpath(nome);
+		myreplaceall(pieno, "\\", "/");
+	}
+	if (euncradice(pieno))
+		pieno+= "/";
+	else if ((!jolly) && (pieno.size() > 3) && (pieno[pieno.size() - 1] != '/' || !euncradice(pieno.substr(0, pieno.size() - 1))))
+	{
+		/// the last piece as it is on the disk (z:/NS for z:/ns), as without -longpath
+		const bool	 conbarra= (pieno[pieno.size() - 1] == '/');
+		const string senza	 = conbarra ? pieno.substr(0, pieno.size() - 1) : pieno;
+		bool		 dentro	 = false; /// only what is in there: Windows does not show (or does not enter) the folder itself
+		WIN32_FIND_DATAW dati;
+		HANDLE			 h= FindFirstFileW(utow(forcelongpath(senza).c_str()).c_str(), &dati);
+		if (h != INVALID_HANDLE_VALUE)
+		{
+			FindClose(h);
+			pieno = extractfilepath(senza) + wtou(dati.cFileName) + (conbarra ? "/" : "");
+			dentro= (dati.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (dati.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+		}
+		else /// the folder above cannot be listed (rights), this one maybe
+			dentro= direxists(forcelongpath(senza));
+		if (dentro && (!conbarra))
+		{
+			pieno+= "/";
+			if (relativo != "")
+				relativo+= "/";
+		}
+	}
+	o_disco	  = forcelongpath(pieno);
+	o_archivio= (relativo != "") ? relativo : pieno;
+}
+/// 66.8i: without -longpath: //server/share is its folder, //server/share/ (t looked for a file of that name: all "missing")
+static void uncradici(vector<string> &io_files, vector<string> &io_tofiles)
+{
+	for (size_t i= 0; i < io_files.size(); i++)
+		if (euncradice(senzaesteso(io_files[i])))
+		{
+			io_files[i]+= "/";
+			if ((i < io_tofiles.size()) && (io_tofiles[i] != "") && (!isdirectory(io_tofiles[i])))
+				io_tofiles[i]+= "/";
+		}
+}
+/// 66.8i: files and tofiles of a and t: a -to typed stays (it was: with a -to -longpath did nothing, in silence)
+static void longpath_sorgenti(vector<string> &io_files, vector<string> &io_tofiles)
+{
+	for (size_t i= 0; i < io_files.size(); i++)
+	{
+		string disco;
+		string nome;
+		longpath_sorgente(io_files[i], disco, nome);
+		if (flagdebug3 || flagdebug)
+			myprintf("46680: -longpath <<%Z>>: on the disk <<%Z>>, in the archive <<%Z>>\n", io_files[i].c_str(), disco.c_str(), (i < io_tofiles.size()) ? io_tofiles[i].c_str() : nome.c_str());
+		if (i >= io_tofiles.size())
+			io_tofiles.push_back(nome);
+		else if (isdirectory(disco) && (!isdirectory(io_files[i])) && (io_tofiles[i] != "") && (!isdirectory(io_tofiles[i])))
+			io_tofiles[i]+= "/"; /// the / added to the one goes to the other too
+		io_files[i]= disco;
+	}
+}
+/*
+	66.8i: -only -not -always with -longpath: in both forms, because the scan of the disk gives the extended names and the
+	archive has the ones of everyday. They became the extended ones only, so: x -only c:/folder took nothing (rc 0), x -not
+	c:/folder left nothing out, and a -not c:/folder marked as deleted, at the second run, what was in there from the first.
+	Nothing was done on //server/share/folder and on folder/x (with a relative source)
+*/
+static void longpath_filtri(vector<string> &io_filtri, const vector<string> &i_files)
+{
+	bool relative= false;
+	for (size_t i= 0; i < i_files.size(); i++)
+		if ((i_files[i] != "") && (i_files[i][0] != '/') && ((i_files[i].size() < 2) || (i_files[i][1] != ':')))
+			relative= true;
+	vector<string> tutti;
+	for (size_t i= 0; i < io_filtri.size(); i++)
+	{
+		const string &f	   = io_filtri[i];
+		string		  altro= "";
+		if (f.compare(0, 4, "//?/") == 0)
+			altro= senzaesteso(f);
+		else if (eunc(f))
+			altro= "//?/UNC/" + f.substr(2);
+		else if ((f.size() > 2) && isalpha((unsigned char)f[0]) && (f[1] == ':') && (f[2] == '/'))
+			altro= "//?/" + f;
+		else if (relative && (f != "") && (f[0] != '/') && (f[0] != '*') && (f[0] != '?') && (f.find(':') == string::npos))
+		{
+			string corto= f;
+			while (corto.compare(0, 2, "./") == 0)
+				corto= corto.substr(2);
+			if ((corto != "") && (corto.compare(0, 2, "..") != 0) && (cartellacorrente_lunga() != ""))
+				altro= cartellacorrente_lunga() + corto;
+		}
+		tutti.push_back(f);
+		if ((altro != "") && (altro != f))
+			tutti.push_back(altro);
+	}
+	io_filtri.swap(tutti);
+}
+/// 66.8i: a mask (//?/c:/dir/ and *.txt) is not the beginning of any name: its folder is
+static bool longpath_maschera(const string &i_disco, const string &i_archivio, const string &i_nome, string &o_nome)
+{
+	if ((i_disco.compare(0, 4, "//?/") != 0) || (!iswildcards(i_disco)))
+		return false;
+	const string da= extractfilepath(i_disco);
+	if ((da.size() > i_nome.size()) || (_strnicmp(da.c_str(), i_nome.c_str(), da.size()) != 0))
+		return false;
+	o_nome= extractfilepath(i_archivio) + i_nome.substr(da.size());
+	return true;
+}
+/// 66.8i: the extended form takes no double / after its beginning (-to d:/x/ and a folder without its own)
+static void longpath_doppie(string &io_nome)
+{
+	if (io_nome.compare(0, 4, "//?/") != 0)
+		return;
+	size_t k= 4;
+	while ((k= io_nome.find("//", k)) != string::npos)
+		io_nome.erase(k, 1);
+}
 #endif // corresponds to #ifdef (#ifdef _WIN32)
 // Rename name using tofiles[]
 /// 65.24n: -vss, a name scanned in the shadow copy (over 250: //?/GLOBALROOT/..., the kludge of addfile()) as the link
 /// (c:/franzsnap/...), BEFORE rename(): then c:/... as every other name. It was stored as c:/franzsnap/...
 static string vss_nomecollegamento(const string &i_nome)
 {
-	string r= i_nome;
-	if (flagvss && (!flagimage) && (g_vss_shadow != ""))
-		myreplace(r, g_vss_shadow, g_franzsnap);
+	if (flagvss && (!flagimage) && (g_vss_shadow != "") && (i_nome.compare(0, g_vss_shadow.size(), g_vss_shadow) == 0))
+		return g_franzsnap + i_nome.substr(g_vss_shadow.size());
+	return i_nome;
+}
+/// 66.8l: and the name of the disk (C:/...). In q it is the one of the link: there it is the name in the archive
+static string vss_nomedisco(const string &i_nome)
+{
+	const string r= vss_nomecollegamento(i_nome);
+	if (flagvss && (g_replaceme != "") && (r.compare(0, g_franzsnap.size() + 1, g_franzsnap + "/") == 0))
+		return g_replaceme + r.substr(g_franzsnap.size());
 	return r;
 }
 /// 65.24p: the prefix that -to replaces, compared as the selection compares it (ispath: on Windows A-Z not case
@@ -200316,21 +203693,113 @@ static bool rename_prefisso(const string &i_prefisso, const string &i_nome)
 			return false;
 	return true;
 }
+static bool cartellavera(const string &i_nome)
+{
+#ifdef unix
+	struct stat sb; /// 66.8k: a link to a folder is stored (-tar) as a link, not as a folder
+	return (lstat(i_nome.c_str(), &sb) == 0) && S_ISDIR(sb.st_mode);
+#else
+	return direxists(i_nome);
+#endif
+}
+/// 66.8j: a x.zpaq folder/file.txt -to copy/ is the file INTO copy/ (and so -stdin). It was stored with the name of the folder,
+/// copy/: x made an empty folder, rc 0, the file lost. On every system. Not there now (or not a folder): a file, too
+static void fileincartella(const vector<string> &i_files, vector<string> &io_tofiles)
+{
+	for (size_t i= 0; (i < i_files.size()) && (i < io_tofiles.size()); i++)
+	{
+		string &to= io_tofiles[i];
+		while ((to.size() > 1) && (to.compare(to.size() - 2, 2, "//") == 0)) /// 66.8k: copy// is copy/
+			to.resize(to.size() - 1);
+		if ((i_files[i] != "") && isdirectory(io_tofiles[i]) && (!isdirectory(i_files[i])) && (!iswildcards(i_files[i])) && (!cartellavera(i_files[i])))
+			to+= extractfilename(i_files[i]);
+	}
+}
+/*
+	66.8k: the name i_nome, that begins with i_da (a source of a, or what x takes), under i_a (its -to): one / between the
+	two, however they are typed. It was "i_a in place of i_da" and nothing else, as zpaq 7.15:
+	- a folder/ -to copy: copyfile.txt (and what was deleted from the folder was never marked). x wrote it beside copy, not in it
+	- a folder -to copy/: copy//file.txt
+	- x f1 f2 -to d1/ d2/, w file -to copy: the file was the folder itself, nothing extracted, rc 2
+*/
+static string rename_unisci(const string &i_da, const string &i_a, const string &i_nome)
+{
+	const string resto= i_nome.substr(i_da.size());
+	if (i_a == "")
+		return resto;
+	if (isdirectory(i_da) && (!isdirectory(i_a)))
+		return i_a + "/" + resto;
+	if (isdirectory(i_a) && (!isdirectory(i_da)))
+	{
+		if (resto == "") /// a file into a folder
+			return i_a + extractfilename(i_nome);
+		if (resto[0] == '/')
+			return i_a + resto.substr(1);
+	}
+	return i_a + resto;
+}
+/// 66.8k: files[] => tofiles[]. First the one i_nome is really in: with dir and dirX, each one with its -to, dirX/file went under
+/// the first -to, as X/file (the beginning is the same). false: none
+static bool rename_to(const vector<string> &i_files, const vector<string> &i_tofiles, const string &i_nome, string &o_nome)
+{
+	for (int giro= 0; giro < 2; giro++)
+		for (size_t i= 0; (i < i_files.size()) && (i < i_tofiles.size()); i++)
+		{
+			const string &da= i_files[i];
+			if (rename_prefisso(da, i_nome))
+				if ((giro == 1) || isdirectory(da) || (i_nome.size() == da.size()) || (i_nome[da.size()] == '/') || (i_nome[da.size()] == ':')) /// (: an ADS)
+				{
+					o_nome= rename_unisci(da, i_tofiles[i], i_nome);
+					return true;
+				}
+#ifdef _WIN32
+			if (flaglongpath && longpath_maschera(da, i_tofiles[i], i_nome, o_nome)) /// 66.8i
+				return true;
+#endif
+		}
+	return false;
+}
+/// 66.8l: right after a ... -to copy, the file of a name of the archive (copy/file.txt => c:/folder/file.txt): -to, backwards.
+/// -verify looked for copy/file.txt on the disk: CANNOT READ, rc 1, on a good archive
+string Jidac::nomedisco(const string &i_nome)
+{
+	string r= i_nome;
+	if (g_addto && rename_to(tofiles, files, i_nome, r))
+		return vss_nomedisco(r); /// (verify() reads it from the shadow copy)
+	return rename(i_nome);
+}
 /// 65.24m: x -tar on Windows: a name over the limit of Windows (WindowsApps, node_modules... of a C:: not extracted,
 /// rc 2) in the extended form, //?/, as -longpath without -to makes it; every other name as always. Not -longpath
 /// itself: with one -to it puts every name under it (c:/x/y => -to/c_/x/y), the folder of the selection too
 string Jidac::rename(string name)
 {
+	/// 66.8l: here, for everyone. A name over 250 of a shadow copy was looked for in the archive as //?/GLOBALROOT/...: never
+	/// there, so a file already archived was marked as deleted (rc 0), and at the next run added again: one version yes, one no.
+	/// In a -vss and in q; and -test said it NOT FOUND
+	if (flagvss)
+		name= vss_nomecollegamento(name);
 	string r= rename_base(name);
 #ifdef _WIN32
 	if (flagtar && (command == 'x') && (!flaglongpath) && (r.size() > 2) && (r.compare(0, 4, "//?/") != 0) && (!iswindowsunc(r)))
 		if (lunghezza_pienowin(r) >= 240) /// (a folder: 248, MAX_PATH less a 8.3 name)
 			r= forcelongpath(r);
+	if (flaglongpath && ((command == 'x') || (command == 'w')))
+		longpath_doppie(r);
 #endif
 	return r;
 }
 string Jidac::rename_base(string name)
 {
+#ifdef _WIN32
+	/// 66.8i: a -longpath -find c:/x -replace y: on the name of the archive, not on the one of the disk (//?/y/...)
+	if (flaglongpath && (command != 'x') && (command != 'w') && ((searchfrom != "") || (replaceto != "")))
+		if (name.compare(0, 4, "//?/") == 0)
+		{
+			string nuovo= "";
+			if (rename_to(files, tofiles, name, nuovo))
+				name= nuovo;
+		}
+#endif
 	franzreplace(name);
 
 /*
@@ -200339,9 +203808,11 @@ string Jidac::rename_base(string name)
 	converted to
 	z:\pippo\__franzk_z (...)
 	./somewhere => _/somewhere etc
+	66.8i: not with a -to on a share, nor for one file into a folder: there the names go where they go without -longpath (as
+	it was: -longpath was turned off, and what is over 260 was not extracted), in the extended form
 */
 #ifdef _WIN32
-	if (flaglongpath)
+	if (flaglongpath && (!g_longpathunc) && (!g_longpathfile))
 		if ((command == 'x') || (command == 'w'))
 			if (tofiles.size() == 1)
 			{
@@ -200366,8 +203837,7 @@ string Jidac::rename_base(string name)
 					with ERROR_INVALID_NAME. Drop the prefix and let the z: => z_ rule
 					below do its usual job
 				*/
-				if (islongpath(name))
-					name= name.substr(4);
+				name= senzaesteso(name); /// 66.8i: //?/UNC/server/share/x too, it is //server/share/x (the ? is refused)
 				if (iswindowsunc(name))
 				{
 					replace(name, "//", "__");
@@ -200410,20 +203880,21 @@ string Jidac::rename_base(string name)
 #ifdef _WIN32
 		/// //?/z:/qualcosa stored inside the archive: drop the prefix,
 		/// append_path() knows what to do with the z: drive letter
-		if (islongpath(name))
-			name= name.substr(4);
+		name= senzaesteso(name);
+		if (eunc(name)) /// 66.8i: //server/share/x: -to/server/share/x, one / only
+			name= name.substr(2);
 #endif // corresponds to #ifdef (#ifdef _WIN32)
 		name= append_path(tofiles[0], name);
 	}
 	else
 	{ // replace prefix files[i] with tofiles[i]
-		const int n= name.size();
-		for (unsigned i= 0; i < files.size() && i < tofiles.size(); ++i)
-		{
-			const int fn= files[i].size();
-			if (fn <= n && rename_prefisso(files[i], name))
-				return tofiles[i] + name.substr(fn);
-		}
+		string nuovo;
+		if (rename_to(files, tofiles, name, nuovo))
+			return nuovo;
+		/// 66.8l: a x.zpaq c:/folder/*.txt -vss: a wildcard is the beginning of no name, and they were stored as
+		/// c:/franzsnap/folder/...: the link to the shadow copy, that is not there any more. Not in q: its names are those
+		if (flagvss)
+			name= vss_nomedisco(name);
 #ifdef _WIN32
 		if (filessanati.size() == files.size()) /// 66.1i: see sanitizzawindows()
 			for (unsigned i= 0; i < files.size() && i < tofiles.size(); ++i)
@@ -200431,7 +203902,7 @@ string Jidac::rename_base(string name)
 				{
 					if (filessanati[i] == "") /// ./
 						return includetrailingbackslash(tofiles[i]) + name;
-					return tofiles[i] + name.substr(filessanati[i].size());
+					return rename_unisci(filessanati[i], tofiles[i], name);
 				}
 #endif // corresponds to #ifdef (#ifdef _WIN32)
 		/// 66.1i: the names changed by -flat -utf -fix255..., and no beginning is there any more: inside -to anyway, not
@@ -200455,6 +203926,8 @@ string Jidac::rename_base(string name)
 				{
 					if (iswindowspath(name))
 						name= "//?/" + name;
+					else if (eunc(name)) /// 66.8i: back on the share it comes from
+						name= "//?/UNC/" + name.substr(2);
 					else if ((name[0] != '/') && (name[0] != '\\') && (mypos(":", name) == -1) && (name.substr(0, 3) != "../"))
 					{
 						while (name.substr(0, 2) == "./")
@@ -201822,9 +205295,13 @@ void programflags_riempi(bool *i_flagtest)
 	g_programflags.add(&flagquiet,			"-quiet",				"Do not show filesystem errors",												"");
 #ifndef NOFRANZEN /// 65.18k: the open build too (Franzen with franzsodium, built in)
 	g_programflags.add(&flagmemzero,		"-memzero",				"Do memzero on libsodium (just placebo)",									"");
+#ifndef USE_LIBSODIUM
 	g_programflags.add(&flagfranzsodium,	"-franzsodium",			"Franzen with franzsodium, built in: the default (it wins on -libsodium)",	""); /// 65.18c, 65.18e default
-	g_programflags.add(&flaglibsodium,		"-libsodium",			"Franzen with libsodium (external library), not franzsodium (built in)",	""); /// 65.18e
+#endif
+	g_programflags.add(&flaglibsodium,		"-libsodium",			"Use system libsodium for Franzen",	""); /// 65.18e
+#ifndef USE_LIBSODIUM
 	g_programflags.add(&flagsodiumcheck,	"-sodiumcheck",			"Franzen: libsodium and franzsodium both, every result compared (debug)",	""); /// 65.18d
+#endif
 #endif
 #ifdef ZPAQFULL ///NOSFTPSTART
 	g_programflags.add(&flagdistinct,		"-distinct",			"pakka: every version of a file on its own line (catpaq)",	"pakka;"); /// 65.14d: used by pakka, never turned on
@@ -201845,6 +205322,7 @@ void programflags_riempi(bool *i_flagtest)
 	g_programflags.add(&flagimage,			"-image",				"Drive image",										"");
 	g_programflags.add(&flagdashboard,		"-dashboard",			"A live map (or bars) on the console (default)",		"",nuovodefault);
 	g_programflags.add(&flagnodashboard,	"-nodashboard",			"No live map nor bars (every command): the classic lines",	"");
+	g_programflags.add(&flagrehash,			"-rehash",				"repack: new hashes, the data copied as it is",	"");
 	g_programflags.add(&flagelevated,		"-elevated",			"",												""); /// not in the help: set by the relaunch of mount
 #ifdef _WIN32
 	g_programflags.add(&flagacfake,			"-acfake",				"",												""); /// not in the help: for the tests of xc (ac on a disk that is not the one of Windows)
@@ -201876,11 +205354,14 @@ void programflags_riempi(bool *i_flagtest)
 #ifndef NOEMAIL /// POSTAMI mail flags
 	g_programflags.add(&flagmailssl, "-mailssl", "work email: implicit TLS (SMTPS, port 465)", "");
 	g_programflags.add(&flagmailinsecure, "-mailinsecure", "work email: do NOT verify the certificate (tests)", "");
+	g_programflags.add(&flagopenssl, "-openssl", "Use system OpenSSL for e-mail and Proxmox", ""); /// 66.8h
 #endif /// POSTAMI mail flags END
 	g_programflags.add(&flaghw,				"-hw",					"Use HW SHA1",										"a;x;");
 	g_programflags.add(&flagnojit,			"-nojit",				"Do not use JIT",									"");
 	g_programflags.add(&flagjit2,			"-jit2",				"New JIT for modern CPUs (faster -m3 -m4 -m5)",		"");
 	g_programflags.add(&flagjit2sse41,		"-jit2sse41",			"As -jit2, without AVX2 (tests)",					"");
+	g_programflags.add(&flagnoaesni,			"-noaesni",				"-key without the AES-NI of the CPU (slower, tests)",	"");
+	g_programflags.add(&flagjitarm,			"-jitarm",				"JIT for 64 bit ARM, Linux and Mac (faster -m1...-m5)",	"");
 	g_programflags.add(&flagturbo,			"-turbo",				"Faster add: parallel fragmenter (same archive)",	"",nuovodefault);
 	g_programflags.add(&flagnoturbo,		"-noturbo",				"Plain add: no parallel fragmenter",				"");
 	g_programflags.add(&flaghelpcheck,	"-helpcheck",			"",												""); /// not in the help: the help against the parser (help_controlla)
@@ -202124,6 +205605,12 @@ int Jidac::loadparameters(int argc, const char** argv)
 	g_franzsnap			="c:/franzsnap";
 	g_vss_shadow		="";
 	g_replaceme			="";
+	g_addto				=false;
+	for (int i=0; i<2; i++)
+	{
+		g_vssprima[i].clear();
+		g_vssdopo[i].clear();
+	}
 	g_franzotype		=FRANZO_XXHASH64B; //by default take CRC-32 AND XXHASH64
 	g_franzotypelen		=16;
 	g_255				=0; // errors on longer than 255 chars
@@ -202360,6 +205847,7 @@ int Jidac::loadparameters(int argc, const char** argv)
 
 	if (flagdebug)
 		myprintf("52860: k0 flagnojit %d\n",int(flagnojit));
+	const bool nojitutente= flagnojit; /// 66.8p: -nojit, before the automatic choice
 
 #if defined(__amd64__) || defined(__i386__)
 	/*
@@ -202434,6 +205922,8 @@ int Jidac::loadparameters(int argc, const char** argv)
 		myprintf("52862: k2 flagnojit %d\n",int(flagnojit));
 
 	jit2_scegli();
+	jitarm_scegli(nojitutente);
+	aesni_scegli();
 
 	string textnojit="-JIT";
 	if (flagnojit)
@@ -202448,6 +205938,14 @@ int Jidac::loadparameters(int argc, const char** argv)
 #ifdef NAS
 	textnojit="-NAS";
 #endif // corresponds to #ifdef (#ifdef NAS)
+#ifdef FRANZJITARM
+	if (!flagnojit) /// 66.8p: at once, in every report
+#ifdef NAS
+		textnojit= "-NAS-JITARM,";
+#else
+		textnojit= "-JITARM,";
+#endif // corresponds to #ifdef (#ifdef NAS)
+#endif // corresponds to #ifdef (#ifdef FRANZJITARM)
 
 	/*
 		What was built in, right after the JIT, so that a user (and whoever
@@ -202463,7 +205961,7 @@ int Jidac::loadparameters(int argc, const char** argv)
 	textnojit+=",";
 	/// 65.20a: what was left out on purpose, at once: -key, update... are refused, and here is why
 #ifdef BUILD_FEDORA
-	textnojit+="FEDORA,"; /// NOAES NOFRANZEN NOEMAIL NOUPDATE
+	textnojit+="FEDORA,"; /// NOAES NOUPDATE USE_OPENSSL USE_LIBSODIUM
 #else
 #ifdef NOAES
 	textnojit+="NOAES,";
@@ -202681,7 +206179,9 @@ int Jidac::loadparameters(int argc, const char** argv)
 					g_thechosenhash=p->first;
 					g_thechosenhash_str=p->second.hashname;
 				}
-	if (howmanyhasher>1)
+	/// -quick can accompany a file hasher for repack (and purge). The command is known after parsing.
+	const bool quickconhash= flagquick && (howmanyhasher == 2);
+	if ((howmanyhasher>1) && !quickconhash)
 	{
 		myprintf("\n");
 		myprintf("00548: ABORT: you cannot choose more than ONE hasher, but you picked %d\n",howmanyhasher);
@@ -203291,6 +206791,12 @@ int Jidac::loadparameters(int argc, const char** argv)
 		else if (cli_onlystring(opt, "-mailtlsname", "", g_mail_tlsname, argc, argv, &i, NULL));
 		else if (cli_getint(opt, "-mailtimeout", false, "", argc, argv, &i, 0, &g_mail_timeout));
 		else if (cli_onlystring(opt, "-maillog", "", g_mail_log, argc, argv, &i, NULL));
+#else
+		else if (opt == "-openssl")
+		{
+			myprintf("00605! -openssl: this build has no TLS (NOEMAIL): nothing done\n");
+			return 2;
+		}
 #endif /// POSTAMI mail switches END
 #ifndef NOEMAIL
 		else if (cli_onlystring(opt, "-mailfull", "", g_mail_full, argc, argv, &i, NULL));
@@ -203386,7 +206892,7 @@ int Jidac::loadparameters(int argc, const char** argv)
 		else if (cli_onlystring	(opt,"-user",				"",				g_sftp_user,	argc,argv,&i,					NULL));
 		else if (cli_onlystring	(opt,"-password",			"",				g_sftp_password,	argc,argv,&i,					NULL));
 		else if (cli_onlystring	(opt,"-remote",				"",					g_sftp_remote,	argc,argv,&i,					NULL));
-#ifndef NOFRANZEN
+#ifndef NOWIREGUARD
 		/// 66.7a: without its file (or twice) it would be a run outside of the tunnel, for who believed it inside
 		else if ((opt == "-wireguard") && ((i + 1 >= argc) || (argv[i + 1][0] == '-') || (argv[i + 1][0] == 0) || (g_wireguard != "")))
 		{
@@ -203397,7 +206903,7 @@ int Jidac::loadparameters(int argc, const char** argv)
 #else
 		else if (opt == "-wireguard")
 		{
-			myprintf("46871! -wireguard: this build has no WireGuard (NOFRANZEN): nothing done\n");
+			myprintf("46871! -wireguard: this build has no WireGuard (NOFRANZEN or USE_LIBSODIUM): nothing done\n");
 			return 2;
 		}
 #endif
@@ -203427,6 +206933,13 @@ int Jidac::loadparameters(int argc, const char** argv)
 #endif
 #endif ///NOSFTPEND
 #ifndef NOFRANZEN /// 65.18k: the open build too (Franzen with franzsodium, built in)
+#ifdef USE_LIBSODIUM
+		else if ((opt == "-franzsodium") || (opt == "-sodiumcheck"))
+		{
+			myprintf("00604! %s: this build has no franzsodium (Franzen uses libsodium, USE_LIBSODIUM): nothing done\n", opt.c_str());
+			return 2;
+		}
+#endif
 		/// 65.18i: -franzen (or -franzen2) with no password right after it, or an empty one (-franzen "$PW" with PW
 		/// not set), was taken for nothing: the archive was written IN CLEAR, and "all OK". Now an error, nothing done.
 		/// To be asked for the password of an existing Franzen archive: leave -franzen out (or FRANZFRANZEN)
@@ -203440,7 +206953,7 @@ int Jidac::loadparameters(int argc, const char** argv)
 #else
 		/// 65.17p (issue 349): a build with no Franzen (it was the open one; since 65.18k only one built with
 		/// -DNOFRANZEN). -franzen was "Unknown option" and its value a misplaced argument: now said, and nothing done
-		else if (opt.compare(0, 8, "-franzen") == 0)
+		else if ((opt.compare(0, 8, "-franzen") == 0) || (opt == "-libsodium") || (opt == "-franzsodium") || (opt == "-sodiumcheck"))
 		{
 			myprintf("00574! %s: this build has no Franzen (NOFRANZEN): nothing done\n", argv[i]);
 			return 2;
@@ -203630,7 +207143,7 @@ int Jidac::loadparameters(int argc, const char** argv)
     g_franzen_filename = "";
 #endif
 #ifdef ZPAQFULL /// NOSFTPSTART
-#if defined(SFTP) && !defined(NOFRANZEN)
+#if defined(SFTP) && !defined(NOWIREGUARD)
 	if (g_wireguard != "") /// 66.7a: a .conf that cannot be used is said at once, not at the first connection
 	{
 		franzwireguard *prova= tunnel_leggi();
@@ -203641,6 +207154,11 @@ int Jidac::loadparameters(int argc, const char** argv)
 #endif
 #endif /// NOSFTPEND
 
+	if (quickconhash && (command != 4))
+	{
+		myprintf("00548: ABORT: you cannot choose more than ONE hasher, but you picked %d\n",howmanyhasher);
+		return 2;
+	}
 	// Fallback: read passwords from environment variables if not set via CLI
 	if (g_password == NULL)
 	{
@@ -203681,7 +207199,10 @@ int Jidac::loadparameters(int argc, const char** argv)
 				myprintf("00557: -franzen from FRANZFRANZEN env var\n");
 		}
 	}
-#ifndef ZPAQLIBSODIUM
+#ifdef USE_LIBSODIUM
+	/// 66.8h: libsodium only: as -libsodium, always
+	flaglibsodium= true;
+#elif !defined(ZPAQLIBSODIUM)
 	/// 65.18e: a build without ZPAQLIBSODIUM (ANCIENT: NAS, ESX...; 32 bit Windows; open) has franzsodium only: asked for
 	/// libsodium, it says so before doing anything (it would not be what was asked for)
 	if ((flaglibsodium && !flagfranzsodium) || flagsodiumcheck)
@@ -203690,6 +207211,23 @@ int Jidac::loadparameters(int argc, const char** argv)
 		return 2;
 	}
 #endif
+#endif
+#ifndef NOEMAIL
+#ifdef USE_OPENSSL
+	flagopenssl= true; /// 66.8h: OpenSSL only: as -openssl, always
+#endif
+	/// 66.8h: no OpenSSL to load is said now, before doing anything: a report by e-mail goes at the end of a backup of hours
+	if (flagopenssl)
+	{
+		std::string versione, perche;
+		if (!postami::openssl_pronto(versione, perche))
+		{
+			myprintf("00605! -openssl: %s: nothing done\n", perche.c_str());
+			return 2;
+		}
+		if (flagdebug)
+			myprintf("00607: TLS (e-mail, Proxmox) with %s\n", versione.c_str());
+	}
 #endif
 #ifdef NOFRANZEN
 	/// 65.17p (issue 349): a build with no Franzen (it was the open one; since 65.18k only one built with -DNOFRANZEN).
@@ -204287,40 +207825,6 @@ int Jidac::loadparameters(int argc, const char** argv)
 			myprintf("00579: T forcezfs,donotforcexls,forcewindows; F crc32,checksum,fast,turbo,xxhash,xxh3,fixeml,fix255,fixreserved,longpath,utf,flat\n");
 		}
 	}
-
-#ifdef _WIN32
-	if (flaglongpath)
-	{
-		if (flagdebug3)
-			printbar('+');
-		for (unsigned int i=0;i<onlyfiles.size();i++)
-		{
-			if (flagdebug3)
-				myprintf("00580: onlyfiles %03d files |%s| ",i,onlyfiles[i].c_str());
-			onlyfiles[i]=makelongpath(onlyfiles[i]);
-			if (flagdebug3)
-				myprintf(" => long |%s|\n",onlyfiles[i].c_str());
-		}
-		for (unsigned int i=0;i<notfiles.size();i++)
-		{
-			if (flagdebug3)
-				myprintf("00581: notfiles  %03d files |%s| ",i,notfiles[i].c_str());
-			notfiles[i]=makelongpath(notfiles[i]);
-			if (flagdebug3)
-				myprintf(" => long |%s|\n",notfiles[i].c_str());
-		}
-		for (unsigned int i=0;i<alwaysfiles.size();i++)
-		{
-			if (flagdebug3)
-				myprintf("00581: alwaysfiles  %03d files |%s| ",i,alwaysfiles[i].c_str());
-			alwaysfiles[i]=makelongpath(alwaysfiles[i]);
-			if (flagdebug3)
-				myprintf(" => long |%s|\n",alwaysfiles[i].c_str());
-		}
-		if (flagdebug3)
-			printbar('$');
-	}
-#endif // corresponds to #ifdef (#ifdef _WIN32)
 
 	/// 65.13m: -datefrom and -dateto are typed in local time, as the dates are shown (-utc: UTC, as before).
 	/// Here, after every switch: -utc can come after them, and -715 turns it on
@@ -208795,6 +212299,32 @@ int Jidac::doCommand()
 				myprintf("54065: -destination file DOES NOT EXISTS! %Z\n",g_destination.c_str());
 		}
 	}
+#ifdef _WIN32
+	/// 66.8i: here, not at the end of the parameters: after -exclude and -input
+	if (flaglongpath)
+	{
+		longpath_filtri(onlyfiles, files);
+		longpath_filtri(notfiles, files);
+		longpath_filtri(alwaysfiles, files);
+		/*
+			66.8i: the commands that scan folders and write no name: sum hash c s dir find utf d. "path too long without
+			-longpath: skipped", they said, and with -longpath it was the same. The folders (and files) typed in the
+			extended form; the lines show them as typed (g_longpathcorti). What is not a path (find c:/x *.cpp) stays
+		*/
+		if ((command != 0) && (strchr("19cs2jud", command) != NULL))
+		{
+			for (size_t i= 0; i < files.size(); i++)
+				if (eunc(files[i]) || ((files[i].size() > 1) && isalpha((unsigned char)files[i][0]) && (files[i][1] == ':')) || direxists(files[i]))
+				{
+					string disco;
+					string nome;
+					longpath_sorgente(files[i], disco, nome);
+					files[i]= disco;
+				}
+			g_longpathcorti= true;
+		}
+	}
+#endif
 
 	
 #ifdef _WIN32
@@ -209671,6 +213201,44 @@ void Jidac::alwaysaifile()
 			myprintf("70153: -always outside the files given: scanned too <<%Z>>\n", a.c_str());
 	}
 }
+/*
+	66.8m: the name of the archive as the scan gives it (copy/file.txt => c:/folder/file.txt, or c:/franzsnap/folder/file.txt
+	with -vss): -only -not -always are written for the names of the disk (and mapped onto the shadow copy). The name as it is,
+	if it is of no source. In q the two names are the same one
+*/
+string Jidac::nomescandito(const string &i_nome)
+{
+	string r;
+	if (rename_to(tofiles, files, i_nome, r))
+		return r;
+	if (flagvss && (g_replaceme != "") && (i_nome.size() > g_replaceme.size()) && (i_nome[g_replaceme.size()] == '/') && rename_prefisso(g_replaceme, i_nome)) /// (a wildcard)
+		return g_franzsnap + i_nome.substr(g_replaceme.size());
+	return i_nome;
+}
+/// 66.8m: left out by what was asked (-only -not -minsize -maxsize): a name as the scan gives it. i_size < 0: not looked at
+bool Jidac::filtrato(const string &i_nome, int64_t i_size)
+{
+	if (alwaysprende(i_nome.c_str()))
+		return false;
+	if ((i_size > 0) && ((maxsize && (maxsize < (uint64_t)i_size)) || (minsize && (minsize > (uint64_t)i_size))))
+		return true;
+	if (onlyfiles.size() > 0)
+	{
+		bool preso= false;
+		if (flagnorecursion)
+			preso= onlynorecursion(i_nome);
+		else
+			for (size_t i= 0; (i < onlyfiles.size()) && (!preso); i++)
+				preso= ispath(onlyfiles[i].c_str(), i_nome.c_str());
+		if (!preso)
+			return true;
+	}
+	for (size_t i= 0; i < notfiles.size(); i++)
+		if (ispath(notfiles[i].c_str(), i_nome.c_str()))
+			if (!(flagtar && tar_solocontenuto(notfiles[i], i_nome.c_str())))
+				return true;
+	return false;
+}
 bool Jidac::isselected(const char *filename, bool rn, int64_t i_size)
 {
 	/// 65.24z19: l -715 selects as zpaq 7.15 does, by the files, -only and -not only. None of the automatic exclusions
@@ -209843,6 +213411,21 @@ bool Jidac::isselected(const char *filename, bool rn, int64_t i_size)
 	}
 	if (!matched)
 		return false;
+	/// 66.8m: a (and backup) -only c:/folder/x with -vss or -to: the names of the archive are others (c:/..., copy/...), none was
+	/// taken: at every run all the files were read again, and what was deleted never marked. Compared by their name on the disk
+	/// 66.8n: -not c:/folder/x too. What is left out stays in the archive as it is, as always without -vss and -to: with them it
+	/// was marked as deleted (its name in the archive is not the one of the -not)
+	if (rn && ((command == 'a') || (command == 'Z')) && (g_addto || (flagvss && (g_replaceme != ""))))
+	{
+		bool dadisco= (onlyfiles.size() > 0) || (notfiles.size() > 0);
+#ifdef _WIN32
+		/// not in ac -tar: xc restores the last version, what is left out of the backup of a Windows must not come back as it was once
+		if (flagac && (onlyfiles.size() == 0))
+			dadisco= false;
+#endif
+		if (dadisco)
+			return !filtrato(nomescandito(filename), -1);
+	}
 	if (onlyfiles.size() > 0)
 	{
 		matched= false;
@@ -210100,6 +213683,19 @@ void Jidac::tar_addspecial(bool i_checkifselected, DTMap &i_edt, const string &i
 }
 #endif // unix
 
+/*
+	66.8j: what cannot be read is not what was deleted. A folder that is denied this time (its rights, or not an administrator),
+	a path too long without -longpath, a disk or a share that is not there: a marked as deleted all that the archive had of
+	it, on Windows without a word and rc 0. Now it stays in the archive as it is (see tieninonletti), the rest is done, rc 1.
+	What is really not there any more is marked as deleted, as always
+*/
+static pthread_mutex_t g_scannonlettimutex= PTHREAD_MUTEX_INITIALIZER; /// (a -ssd scans with more threads)
+static void nonletto(const string &i_nome)
+{
+	pthread_mutex_lock(&g_scannonlettimutex);
+	g_scannonlettinomi.push_back(i_nome);
+	pthread_mutex_unlock(&g_scannonlettimutex);
+}
 #ifdef unix
 /// scan errors (a folder without permissions, EIO, ELOOP...): the same red in-band line printerr() gives on
 /// Windows, and the scan goes on (the return code: scannonletto). errno is passed by the caller: something else (an
@@ -210121,18 +213717,21 @@ static void scanerrore(const char *i_where, const string &i_path, int i_errno)
 	- what is left out with a -not, and with -ignore: it was asked
 	- the names too long and the open files: they have their own count
 	On Windows it is as it was: with c:/ there is always a folder that is denied
+	66.8j: and what the archive already has of it is not marked as deleted (see nonletto)
 */
 void Jidac::scannonletto(const char *i_where, const string &i_path, int i_errno)
 {
 	scanerrore(i_where, i_path, i_errno);
-	if (flagignore || (i_errno == ENOENT) || (i_errno == ENOTDIR) || (i_errno == ESRCH) || (i_errno == ENAMETOOLONG) || (i_errno == EMFILE) ||
-		(i_errno == ENFILE))
+	if ((i_errno == ENOENT) || (i_errno == ENOTDIR) || (i_errno == ESRCH))
 		return;
 	const string cartella= i_path + "/";
 	for (size_t i= 0; i < notfiles.size(); i++)
 		if (ispath(notfiles[i].c_str(), i_path.c_str()) || ispath(notfiles[i].c_str(), cartella.c_str()))
 			if (!alwayssotto(i_path)) /// 66.2a: entered for an -always: what it asked for may be in there
 				return;
+	nonletto(i_path);
+	if (flagignore || (i_errno == ENAMETOOLONG) || (i_errno == EMFILE) || (i_errno == ENFILE))
+		return;
 	g_scannonletti++;
 }
 #endif // unix
@@ -211609,6 +215208,74 @@ void Jidac::ntfs2_scandir(bool i_checkifselected, DTMap &i_edt, const string &i_
 #ifdef _WIN32
 static bool wintar_elenca(const string &i_pattern, vector<WIN32_FIND_DATA> &o_voci, LONG *o_interrotto= NULL); /// 65.24i (below)
 static DWORD wintar_errore(LONG i_stato);																		   /// (below)
+/// 66.8i: -vss, a folder (or a file) of the snapshot over the limit: asked in the extended form, through the link. The names
+/// stay as they are (addfile() has its kludge). It was skipped, "path too long without -longpath", and -longpath was refused
+static string vss_lungo(const string &i_nome)
+{
+	if (flagvss && (!flagimage) && (g_franzsnap != "") && (i_nome.size() >= 240) && (i_nome.compare(0, g_franzsnap.size(), g_franzsnap) == 0) && isalpha((unsigned char)i_nome[0]))
+		return "//?/" + i_nome;
+	return i_nome;
+}
+/*
+	66.8i: a folder of a share that cannot be read (the server is off, the share or the password is not good, the network
+	went away in the middle) is not an empty folder: see nonletto(). 66.8j: the same for a disk (e:, a letter of the network,
+	unplugged). i_conta: a ends with 1 (46378) even if the archive has nothing of it
+*/
+static void nonlettowin(const string &i_pattern, bool i_conta)
+{
+	string cartella= i_pattern;
+	if ((cartella.size() > 1) && (cartella.compare(cartella.size() - 2, 2, "/*") == 0))
+		cartella.resize(cartella.size() - 1);
+	nonletto(cartella);
+	if (i_conta && (!flagignore))
+	{
+		pthread_mutex_lock(&g_scannonlettimutex);
+		g_scannonletti++;
+		pthread_mutex_unlock(&g_scannonlettimutex);
+	}
+}
+/// is it of a share, or of a disk, that does not answer any more?
+static bool radicepersa(const string &i_nome)
+{
+	bool persa= false;
+	pthread_mutex_lock(&g_scannonlettimutex);
+	for (size_t i= 0; (i < g_radiciperse.size()) && (!persa); i++)
+		persa= (i_nome.size() >= g_radiciperse[i].size()) && (_strnicmp(i_nome.c_str(), g_radiciperse[i].c_str(), g_radiciperse[i].size()) == 0);
+	pthread_mutex_unlock(&g_scannonlettimutex);
+	return persa;
+}
+/// an error on a folder: does its share, or its disk, still answer? Yes: a folder of a share is to be asked again (true), if
+/// it is an error of the network. No: nothing more of it is asked. With the server off every question takes 20 seconds, and
+/// there is one for each folder. 66.8j: "path not found" too: it is a folder that is not there, or a disk that is not there
+static bool radicerisponde(const string &i_pattern, DWORD i_errore)
+{
+	if ((i_errore == ERROR_FILE_NOT_FOUND) || (i_errore == ERROR_ACCESS_DENIED) || (i_errore == ERROR_INVALID_NAME) || (i_errore == ERROR_FILENAME_EXCED_RANGE))
+		return false;
+	const bool	 rete  = eunc(i_pattern) || islonguncpath(i_pattern);
+	const string radice= i_pattern.substr(0, franzrootlength(i_pattern));
+	if ((!rete) && ((radice.size() < 3) || (radice.compare(radice.size() - 2, 2, ":/") != 0))) /// (a relative name, a device)
+		return false;
+	if (i_pattern != radice + "*")
+	{
+		WIN32_FIND_DATAW dati;
+		HANDLE			 h= FindFirstFileW(utow((radice + "*").c_str()).c_str(), &dati);
+		const DWORD		 e= GetLastError();
+		if (h != INVALID_HANDLE_VALUE)
+			FindClose(h);
+		if ((h != INVALID_HANDLE_VALUE) || (e == ERROR_FILE_NOT_FOUND) || (e == ERROR_ACCESS_DENIED)) /// (it answers)
+			return rete && (i_errore != ERROR_PATH_NOT_FOUND);
+	}
+	if (!radicepersa(radice))
+	{
+		pthread_mutex_lock(&g_scannonlettimutex);
+		g_radiciperse.push_back(radice);
+		pthread_mutex_unlock(&g_scannonlettimutex);
+		color_yellow();
+		myprintf("46683$ The %s <<%Z>> does not answer: what is still to be read of it is skipped\n", rete ? "share" : "disk", senzaesteso(radice).c_str());
+		color_restore();
+	}
+	return false;
+}
 #endif
 void Jidac::scandir(bool i_checkifselected, DTMap &i_edt, string filename, bool i_recursive)
 {
@@ -211743,6 +215410,7 @@ void Jidac::scandir(bool i_checkifselected, DTMap &i_edt, string filename, bool 
 							else if (errno == ENAMETOOLONG)
 							{
 								g_scantroppolunghi++;
+								nonletto(s); /// 66.8j
 								perror(s.c_str());
 							}
 							else if (errno != ENOENT)
@@ -211794,12 +215462,22 @@ void Jidac::scandir(bool i_checkifselected, DTMap &i_edt, string filename, bool 
 	}
 #endif
 
+	if ((command == 'a') && radicepersa(filename)) /// 66.8i
+		return;
 	// Expand wildcards
 	WIN32_FIND_DATA ffd;
 	string			t= filename;
 	if (t.size() > 0 && t[t.size() - 1] == '/')
 		t+= "*";
-	HANDLE h= FindFirstFile(utow(t.c_str()).c_str(), &ffd);
+	HANDLE h= FindFirstFile(utow(vss_lungo(t).c_str()).c_str(), &ffd);
+	if ((h == INVALID_HANDLE_VALUE) && (command == 'a')) /// 66.8i: a hiccup of the network: once more
+	{
+		const DWORD erroreunc= GetLastError();
+		if (radicerisponde(t, erroreunc))
+			h= FindFirstFile(utow(t.c_str()).c_str(), &ffd);
+		else
+			SetLastError(erroreunc);
+	}
 	/// 65.20v: without -longpath a folder over the limit of Windows cannot be opened (path not found, name too long):
 	/// it was skipped in silence and a ended rc 0, the files below it NOT archived. Counted as ENAMETOOLONG on *nix:
 	/// the line 72411 at the end, and rc 1. I decided
@@ -211816,6 +215494,7 @@ void Jidac::scandir(bool i_checkifselected, DTMap &i_edt, string filename, bool 
 			if (lpieno >= 248)
 			{
 				g_scantroppolunghi++;
+				nonlettowin(t, false); /// 66.8j: archived with -longpath, this time without: it was marked as deleted
 				myprintf("66861$ <<%Z>>: path too long (%s characters) without -longpath: skipped\n", tpieno.c_str(), migliaia(lpieno));
 			}
 		}
@@ -211835,6 +215514,7 @@ void Jidac::scandir(bool i_checkifselected, DTMap &i_edt, string filename, bool 
 			myprintf("64498! -tar: the list of <<%Z>> stopped (NTSTATUS %08lX) after %s entries: this folder is NOT whole in the backup\n", t.c_str(), (unsigned long)interrotto, migliaia((int64_t)negata.size()));
 			SetLastError(wintar_errore(interrotto));
 			printerr("scandir", t.c_str(), 0);
+			nonlettowin(t, false); /// 66.8j
 		}
 		if (negata.empty())
 			return;
@@ -211852,8 +215532,19 @@ void Jidac::scandir(bool i_checkifselected, DTMap &i_edt, string filename, bool 
 						return;
 					}
 
-		if (h == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
-			printerr("scandir", t.c_str(), 0);
+		if (h == INVALID_HANDLE_VALUE)
+		{
+			const DWORD errorescan= GetLastError();
+			const bool	persa	  = (command == 'a') && radicepersa(t); /// 66.8j: "path not found" of a disk that is not there
+			if (persa || ((errorescan != ERROR_FILE_NOT_FOUND) && (errorescan != ERROR_PATH_NOT_FOUND)))
+			{
+				SetLastError(errorescan);
+				printerr("scandir", t.c_str(), 0);
+				/// (a folder denied inside the share is as it is on a drive, there is always one: rc 1 only if the archive has
+				/// something of it. Not so the very one that was asked)
+				nonlettowin(t, persa || ((eunc(t) || islonguncpath(t)) && ((errorescan != ERROR_ACCESS_DENIED) || (std::find(files.begin(), files.end(), filename) != files.end()))));
+			}
+		}
 	}
 	while ((h != INVALID_HANDLE_VALUE) || (inegata > 0))
 	{
@@ -212030,7 +215721,7 @@ void Jidac::scandir(bool i_checkifselected, DTMap &i_edt, string filename, bool 
 					if (flagforcewindows || ((command == 'l') && flag715)) /// 65.24z19: zpaq 7.15 always takes them
 					{
 						WIN32_FIND_STREAM_DATA fsd;
-						HANDLE				   ah= findFirstStreamW(utow(fn.c_str()).c_str(),
+						HANDLE				   ah= findFirstStreamW(utow(vss_lungo(fn).c_str()).c_str(),
 																	FindStreamInfoStandard, &fsd, 0);
 						while (ah != INVALID_HANDLE_VALUE && findNextStreamW(ah, &fsd))
 							addfile(i_checkifselected, i_edt, fn + wtou(fsd.cStreamName), edate,
@@ -212051,7 +215742,10 @@ void Jidac::scandir(bool i_checkifselected, DTMap &i_edt, string filename, bool 
 		if (!FindNextFile(h, &ffd))
 		{
 			if (GetLastError() != ERROR_NO_MORE_FILES)
-				printerr("scan2", (fn + fn).c_str(), ffd.dwFileAttributes);
+			{
+				printerr("scan2", filename.c_str(), ffd.dwFileAttributes); /// 66.8i: (it was the last name, twice)
+				nonlettowin(filename, eunc(filename) || islonguncpath(filename));
+			}
 			break;
 		}
 	}
@@ -212171,7 +215865,8 @@ struct CJ
 	Semaphore	 full;		 // 1 if in is FULL of data ready to compress
 	Semaphore	 compressed; // 1 if out contains COMPRESSED data
 	double		 secondi;	 /// 65.22h: of compressBlock (-compress, the end of a)
-	CJ() : state(EMPTY), secondi(0)
+	unsigned	 dati;		 /// 66.8b: the bytes of the files in "in" (not the list of the sizes of the fragments)
+	CJ() : state(EMPTY), secondi(0), dati(0)
 	{
 	}
 };
@@ -212186,6 +215881,383 @@ void addinterrotto()
 	myprintf("46384! What to try, if it is the RAM: fewer threads (-t1), a lower level (-m1)\n");
 	color_restore();
 	seppuku_thread(2);
+}
+/*
+	66.8b: the progress of a, when a block takes long after its last byte was read: -m2..-m6 (libzpaq: LZ77 on
+	the suffix array, BWT, CM; without zstd -m7 -m8 -m9 too, a CM as -m5) and zstd from level 9 (-m9 = 8h9, -m7 = 86h19),
+	also as groups of -compress.
+	total_done counts the bytes READ. With -m5 the blocks are of 64 MB: the reading got to 100% in some
+	seconds (up to 2T-1 blocks wait in the queue), then for minutes nothing moved, while the threads coded.
+	The new data count as they are coded: libzpaq every 64 KB of the block (BlockProgress: nothing in the loop of
+	the coder), zstd every 128 KB, the others at the end of the block. The size after is what the threads made,
+	written or still in memory.
+	66.8c: the duplicates counted at once: 2 GB "done" in 3 s, 773 MB/s, then slower and slower, with 5.7 MB/s of
+	coding from the first second to the last. Now the thing computed is the time left (stima): the reading, the
+	coding of the new data, how much of the rest is likely to be new, the last blocks on fewer threads. The
+	percentage is the part of the time, the bytes done are that part of the total, and the speed comes from them:
+	they agree with each other and with the total at the end, and do not jump. Only the main thread prints, once a second,
+	also while it waits for a free slot; the threads add their numbers under the mutex of the job. With -t1
+	the line comes from the coding itself. -noeta, -stdin, -image, pakka and the fast methods: as before
+*/
+/// libzpaq: progress inside the block
+static bool blocco_campionato(const char *i_metodo)
+{
+	if ((i_metodo == NULL) || (i_metodo[0] < '2') || (i_metodo[0] > '9'))
+		return false; /// 0 stored, 1 fast LZ77, x... s... K...: as they are
+#ifdef ZPAQZSTD
+	if (i_metodo[0] == '8')
+		return false; /// zstd (-m7 -m9 are 8 by now): see blocco_lento
+#endif
+	return true; /// without zstd -m7 -m8 -m9 go to the CM of -m5 (compressBlock)
+}
+/// a block that takes long after the reading
+static bool blocco_lento(const char *i_metodo)
+{
+	if (blocco_campionato(i_metodo))
+		return true;
+#ifdef ZPAQZSTD
+	if ((i_metodo != NULL) && (i_metodo[0] == '8'))
+		for (const char *p= i_metodo + 1; *p && (*p != ','); p++) /// zstd: its level (-m9 = 8h9, -m7 = 86h19)
+			if (*p == 'h')
+				return atoi(p + 1) >= 9;
+#endif
+	return false;
+}
+class progresso_add
+{
+  public:
+	struct inblocco: libzpaq::BlockProgress /// one block, in its thread
+	{
+		progresso_add &prog;
+		StringBuffer  &out;
+		const unsigned dati; /// the bytes of the files: not the list of the sizes of the fragments
+		unsigned	   prima;
+		int64_t		   fuori;
+		inblocco(progresso_add &i_prog, StringBuffer &i_out, unsigned i_dati) : prog(i_prog), out(i_out), dati(i_dati), prima(0), fuori(0)
+		{
+			prog.entra(this);
+		}
+		~inblocco()
+		{
+			prog.esce(this);
+		}
+		void position(unsigned i_bytes, int64_t i_fatti= -1);
+	};
+	Mutex	  &mutex;
+	const bool attivo;
+	const bool solo;  /// -t1: no threads
+	const int  quanti; /// threads
+	/// main thread only
+	bool	   visto; /// a line shown
+	int64_t	   inizio, ultimo, totale, letti, insb, inviati, blocchi, atteso;
+	double	   resta, quota, finale; /// what is shown: ms left, part done (0..1), size after at the end
+	vector<std::pair<int64_t, int64_t> > storia; /// bytes read, and how many were new: a point every 0.1% of the total
+	int		   percfile;
+	unsigned   dati; /// of the block just closed: to its slot, with it
+	/// under the mutex
+	int64_t				codificati, prodotti, iniziati, blocchiiniziati, cambio;
+	double				occupato; /// ms of all the threads, coding
+	int64_t				scritti;  /// bytes written to the archive
+	double				pesoscritti, mscritti; /// the last ones, and the ms they took
+	vector<inblocco *> incorso;
+
+	static bool voluto(const char *i_metodo)
+	{
+		if ((i_metodo == NULL) || flagimage || flagstdin || flagpakka || flagnoeta)
+			return false;
+		if (blocco_lento(i_metodo))
+			return true;
+		if (g_cattivo) /// -compress: one group with a slow method is enough
+			for (size_t i= 1; i < g_cclassi.size(); i++)
+				if (blocco_lento(g_cclassi[i].metodo.c_str()))
+					return true;
+		return false;
+	}
+	progresso_add(Mutex &i_mutex, int i_threads, const char *i_metodo) : mutex(i_mutex), attivo(voluto(i_metodo)), solo(i_threads <= 1), quanti(i_threads <= 1 ? 1 : i_threads), visto(false),
+		inizio(mtime()), ultimo(inizio), totale(0), letti(0), insb(0), inviati(0), blocchi(0), atteso(0), resta(0), quota(0), finale(0), percfile(0), dati(0),
+		codificati(0), prodotti(0), iniziati(0), blocchiiniziati(0), cambio(inizio), occupato(0), scritti(0), pesoscritti(0), mscritti(0)
+	{
+	}
+	void chiudi()
+	{
+		if (!solo)
+			lock(mutex);
+	}
+	void apri()
+	{
+		if (!solo)
+			release(mutex);
+	}
+	/// the time of the threads at work, up to now (with the mutex)
+	void conta()
+	{
+		const int64_t adesso= mtime();
+		if (adesso > cambio)
+			occupato+= (double)(adesso - cambio) * incorso.size();
+		cambio= adesso;
+	}
+	void entra(inblocco *i_b)
+	{
+		chiudi();
+		conta();
+		incorso.push_back(i_b);
+		iniziati+= i_b->dati;
+		blocchiiniziati++;
+		apri();
+	}
+	void esce(inblocco *i_b)
+	{
+		chiudi();
+		conta();
+		for (size_t i= 0; i < incorso.size(); i++)
+			if (incorso[i] == i_b)
+			{
+				incorso.erase(incorso.begin() + i);
+				break;
+			}
+		apri();
+	}
+	/// writeThread, with the mutex: i_n bytes in i_ms
+	void scritto(int64_t i_n, int64_t i_ms)
+	{
+		if (mscritti > 10000) /// a disk with its cache full is slower than before
+		{
+			mscritti/= 2;
+			pesoscritti/= 2;
+		}
+		scritti+= i_n;
+		pesoscritti+= (double)i_n;
+		mscritti+= (double)i_ms;
+	}
+	/// how many ms the main thread can wait for a slot, before the next line
+	int pausa() const
+	{
+		const int64_t manca= 1000 - (mtime() - ultimo);
+		return (manca < 20) ? 20 : ((manca > 1000) ? 1000 : (int)manca);
+	}
+	static void piuscarico(vector<double> &io_thread, double i_ms)
+	{
+		size_t m= 0;
+		for (size_t i= 1; i < io_thread.size(); i++)
+			if (io_thread[i] < io_thread[m])
+				m= i;
+		io_thread[m]+= i_ms;
+	}
+	/// the ms left (-1: nobody knows yet), and the size after that is likely at the end
+	double stima(int64_t i_adesso, double &o_finale)
+	{
+		chiudi();
+		conta();
+		const double  occ	 = occupato;
+		const int64_t cod	 = codificati;
+		const int64_t prod	 = prodotti;
+		const int64_t giascritti= scritti;
+		const double  scrivere	= (pesoscritti > 0) ? mscritti / pesoscritti : 0; /// ms for a byte
+		const int64_t incoda = inviati - iniziati;
+		const int64_t nincoda= blocchi - blocchiiniziati;
+		vector<double> thread;
+		for (size_t i= 0; i < incorso.size(); i++)
+			thread.push_back((double)(incorso[i]->dati - incorso[i]->prima));
+		apri();
+		o_finale= (double)prod;
+
+		/// how much of what is not read yet is new: as in the last bytes read, as many as the ones to read. All of them is
+		/// wrong when the files that change come last. At the beginning it is better to fear the worst
+		const double  daleggere= (totale > letti) ? (double)(totale - letti) : 0;
+		const double  nuovi	   = (double)(inviati + insb);
+		double		  timore   = (totale * 0.1 < 1073741824.0) ? totale * 0.1 : 1073741824.0;
+		timore*= exp((double)(inizio - i_adesso) / 5000); /// for some seconds
+		const double finestra= (daleggere > totale * 0.02) ? daleggere : totale * 0.02;
+		double		 daletti = 0, danuovi= 0;
+		for (size_t i= storia.size(); i > 0; i--)
+			if (letti - storia[i - 1].first >= finestra)
+			{
+				daletti= (double)storia[i - 1].first;
+				danuovi= (double)storia[i - 1].second;
+				break;
+			}
+		double parte= (nuovi - danuovi + timore) / (letti - daletti + timore + 1.0);
+		if (parte > 1.0)
+			parte= 1.0;
+		const double futuri= insb + daleggere * parte;
+
+		/// the reading, without the time spent waiting for the threads (-t1: coding)
+		double lettura= (double)(i_adesso - inizio) - (solo ? occ : (double)atteso);
+		if (lettura < 1)
+			lettura= 1;
+		lettura= (letti > 0) ? daleggere * lettura / letti : 0;
+		if (cod <= 0)
+			return ((inviati > 0) || (letti <= 0)) ? -1.0 : lettura; /// all duplicates, up to now
+		o_finale= prod * ((nuovi + daleggere * parte) / cod);
+
+		const double unbyte= ((occ < 1) ? 1.0 : occ) / cod; /// ms of one thread
+		if (solo)
+		{
+			double somma= incoda + futuri;
+			for (size_t i= 0; i < thread.size(); i++)
+				somma+= thread[i];
+			return lettura + somma * unbyte;
+		}
+		/// who does what: the last blocks leave some threads with nothing to do, and with -m5 one takes minutes
+		if ((int)thread.size() < quanti)
+			thread.resize(quanti, 0.0);
+		if ((nincoda > 0) && (incoda > 0))
+			for (int64_t i= 0; i < nincoda; i++)
+				piuscarico(thread, (double)incoda / nincoda);
+		double		 prima	= 0;
+		const double grande = (blocchi > 0) ? (double)inviati / blocchi : 0;
+		if ((grande >= 1) && (futuri > 0))
+		{
+			int64_t n= (int64_t)(futuri / grande) + 1;
+			const double uno= futuri / n;
+			const int64_t giri= (n > 4 * (int64_t)quanti) ? n / quanti - 3 : 0; /// many: whole turns of all the threads
+			prima= giri * uno;
+			for (n-= giri * quanti; n > 0; n--)
+				piuscarico(thread, uno);
+		}
+		double massimo= 0;
+		for (size_t i= 0; i < thread.size(); i++)
+			if (thread[i] > massimo)
+				massimo= thread[i];
+		const double codifica= (prima + massimo) * unbyte;
+		/// a slow disk: all is coded, and the blocks wait to be written
+		const double scrittura= (o_finale > giascritti) ? (o_finale - giascritti) * scrivere : 0;
+		const double lavoro	  = (codifica > lettura) ? codifica : lettura;
+		return (scrittura > lavoro) ? scrittura : lavoro;
+	}
+	/// the line, once a second (i_fine: the last one, at 100%, only if one was shown: a short a says nothing, as before)
+	void mostra(bool i_fine= false)
+	{
+		const int64_t adesso= mtime();
+		if (i_fine ? (!visto) : (adesso - ultimo < 1000))
+			return;
+		const double passo= (double)(adesso - ultimo);
+		ultimo= adesso;
+		if (totale <= 0)
+			return;
+		const double trascorso= (adesso > inizio) ? (double)(adesso - inizio) : 1.0;
+		double		 finalestimato;
+		const double stimato= stima(adesso, finalestimato);
+		if (i_fine)
+		{
+			quota = 1;
+			resta = 0;
+			finale= (double)prodotti; /// no more threads
+		}
+		else if (!visto)
+		{
+			if (stimato < 0)
+				return;
+			resta = stimato;
+			finale= finalestimato;
+			quota = trascorso / (trascorso + resta);
+		}
+		else
+		{
+			/// the time goes by; then towards the new estimate, a little at a time (faster near the ends)
+			resta= (resta > passo) ? resta - passo : 0;
+			if (stimato >= 0)
+			{
+				double calma= ((trascorso < stimato) ? trascorso : stimato) / 4;
+				if (calma < 1000)
+					calma= 1000;
+				if (calma > 15000)
+					calma= 15000;
+				resta+= (stimato - resta) * passo / (calma + passo);
+				finale+= (finalestimato - finale) * passo / (calma + passo);
+			}
+			/// what is left of the 100%, shared on the time left: always on, never back, at the end together. Slower
+			/// (or faster) when it is ahead (or behind) of the part of the time: after a wrong estimate it goes there
+			double passi= ((trascorso - passo) * (1 - quota)) / ((resta + passo) * quota);
+			if (passi < 0.25)
+				passi= 0.25;
+			if (passi > 4)
+				passi= 4;
+			quota+= (1 - quota) * passo * passi / (resta + passo * passi);
+		}
+		if ((!i_fine) && (quota > 0.9999))
+			quota= 0.9999;
+		chiudi();
+		const int64_t compressi= prodotti;
+		apri();
+		if (finale < compressi)
+			finale= (double)compressi;
+		int64_t fatti= i_fine ? totale : (int64_t)(quota * totale);
+		if (fatti < 1)
+			fatti= 1;
+		print_progress(totale, fatti, compressi, percfile, true, i_fine, resta / 1000, (int64_t)(fatti * 1000.0 / trascorso), (int64_t)finale);
+		fflush(flagwriteonconsole ? stderr : stdout);
+		visto= true;
+	}
+	/// a block to code (in its thread, or the main one with -t1)
+	void comprimi(StringBuffer &i_in, StringBuffer &o_out, const string &i_metodo, const char *i_nome, const char *i_commento, unsigned i_dati)
+	{
+		if (!attivo)
+		{
+			blocco_comprimi(&i_in, &o_out, i_metodo, i_nome, i_commento);
+			return;
+		}
+		inblocco b(*this, o_out, i_dati);
+		blocco_comprimi(&i_in, &o_out, i_metodo, i_nome, i_commento, (blocco_campionato(i_metodo.c_str()) || (i_metodo[0] == '8')) ? &b : NULL);
+		b.position(i_dati); /// all of it (the JPEG, -m1 in -compress: only here)
+	}
+	/// where a showed the reading. i_insb: the new data still in sb, not yet in a block
+	void letto(int64_t i_totale, int64_t i_letti, size_t i_insb, int i_perc)
+	{
+		if (!attivo)
+		{
+			print_progress(i_totale, i_letti, g_inoutput, i_perc);
+			return;
+		}
+		totale	= i_totale;
+		letti	= i_letti;
+		insb	= (int64_t)i_insb;
+		percfile= i_perc;
+		if (letti - (storia.empty() ? 0 : storia.back().first) > totale / 1000)
+			storia.push_back(std::make_pair(letti, inviati + insb));
+		mostra();
+	}
+	/// a block closed: i_insb its data (before the list of the sizes), i_prossimo the fragment just read, that goes into the next one
+	void chiuso(int64_t i_totale, int64_t i_letti, size_t i_insb, int64_t i_prossimo, int i_perc)
+	{
+		if (attivo)
+		{
+			dati= (unsigned)i_insb;
+			inviati+= dati;
+			blocchi++;
+			i_letti-= i_prossimo;
+		}
+		letto(i_totale, i_letti, 0, i_perc);
+	}
+	/// after the threads: all coded
+	void fine(int64_t i_totale, int64_t i_letti)
+	{
+		if (!attivo)
+			return;
+		totale	= i_totale;
+		letti	= i_letti;
+		insb	= 0;
+		percfile= 0;
+		mostra(true);
+	}
+};
+/// i_fatti: the bytes made and not in out yet (zstd, that gives them all at the end)
+void progresso_add::inblocco::position(unsigned i_bytes, int64_t i_fatti)
+{
+	if (i_bytes > dati)
+		i_bytes= dati;
+	const int64_t ora= (i_fatti >= 0) ? i_fatti : (int64_t)out.size();
+	prog.chiudi();
+	if (i_bytes > prima)
+	{
+		prog.codificati+= i_bytes - prima;
+		prima= i_bytes;
+	}
+	prog.prodotti+= ora - fuori;
+	fuori= ora;
+	prog.apri();
+	if (prog.solo)
+		prog.mostra();
 }
 class CompressJob
 {
@@ -212203,7 +216275,8 @@ class CompressJob
 	friend ThreadReturn compressThread(void *arg);
 	friend ThreadReturn writeThread(void *arg);
 	bool vivi; /// 65.25z24: its threads are at work (see addinterrotto)
-	CompressJob(int threads, int buffers, OutputArchive *f) : out(f), job(0), q(0), qsize(buffers), front(0), vivi(false)
+	progresso_add progresso; /// 66.8b
+	CompressJob(int threads, int buffers, OutputArchive *f, const char *i_metodo= 0) : out(f), job(0), q(0), qsize(buffers), front(0), vivi(false), progresso(mutex, threads, i_metodo)
 	{
 		if (buffers <= 0)
 		{
@@ -212249,7 +216322,19 @@ void CompressJob::appendz(StringBuffer &s, const char *fn, const string &method,
 {
 	for (unsigned k= (method == "") ? qsize : 1; k > 0; --k)
 	{
-		empty.wait();
+		if (progresso.attivo) /// 66.8b: while the queue is full, the line of the progress
+		{
+			const int64_t da= mtime();
+			int64_t		  gia= progresso.atteso;
+			while (!empty.wait_ms(progresso.pausa()))
+			{
+				progresso.atteso= gia + (mtime() - da);
+				progresso.mostra();
+			}
+			progresso.atteso= gia + (mtime() - da);
+		}
+		else
+			empty.wait();
 		lock(mutex);
 		unsigned i, j;
 		for (i= 0; i < qsize; ++i)
@@ -212260,6 +216345,7 @@ void CompressJob::appendz(StringBuffer &s, const char *fn, const string &method,
 				q[j].comment = comment ? comment : "jDC\x01";
 				//		myprintf("00644: the method |%s| fn |%s|\n",method.c_str(),fn);
 				q[j].method= method;
+				q[j].dati  = progresso.dati; /// 66.8b
 				q[j].in.resize(0);
 				q[j].in.swap(s);
 				q[j].state= CJ::FULL;
@@ -212305,7 +216391,7 @@ ThreadReturn compressThread(void *arg)
 #ifndef ANCIENT
 			const std::chrono::steady_clock::time_point via= std::chrono::steady_clock::now();
 #endif
-			blocco_comprimi(&cj.in, &cj.out, cj.method, cj.filename.c_str(), cj.comment == "" ? 0 : cj.comment.c_str()); /// 66.7d: the blocks of JPEG too
+			job.progresso.comprimi(cj.in, cj.out, cj.method, cj.filename.c_str(), cj.comment == "" ? 0 : cj.comment.c_str(), cj.dati); /// 66.7d: the blocks of JPEG too. 66.8b: with the progress
 #ifndef ANCIENT
 			cj.secondi= std::chrono::duration<double>(std::chrono::steady_clock::now() - via).count();
 #endif
@@ -212362,6 +216448,7 @@ ThreadReturn writeThread(void *arg)
 				assert(cj.out.c_str());
 				const char *p= cj.out.c_str();
 				int64_t		n= cj.out.size();
+				const int64_t da= mtime(); /// 66.8c
 
 				const int64_t N= 1 << 30;
 				while (n > N)
@@ -212372,6 +216459,7 @@ ThreadReturn writeThread(void *arg)
 				}
 				job.out->write(p, n);
 				lock(job.mutex);
+				job.progresso.scritto((int64_t)cj.out.size(), mtime() - da);
 			}
 			cj.out.resize(0);
 			cj.state = CJ::EMPTY;
@@ -218260,13 +222348,15 @@ struct ExtractJob
 	/// x does not (it is faster, and its files are as they were)
 	bool			controllablocchi;
 	int				anomalie;	   // the blocks with something not right (under mutex)
+	int64_t			ssdscritti;	   // 66.8r: x -ssd, the small files written by the threads (under write_mutex)
+	void			scrivipiccoli(Block &b, const char *i_dati); /// 66.8r
 	ExtractJob(Jidac &j) : chunk(0), job(0), jd(j), outf(FPNULL), lastdt(j.dt.end()),
 						   maxMemory(0), total_size(0), total_done(0), last_write(0),
 						   hugefile(false), huge_zeri(0), huge_buchi(0), huge_errore(false),
 						   fillimplicito(true), vhdsparse(false),
 						   windowed(false), window_start(0), window_size(0), zipbase(0),
 						   ram_libera(0), ram_budget(0), ram_inuso(0), ram_attivi(0), ram_maxattivi(0), ram_atteso(false), ram_solo(false),
-						   cruscotto(false), finiti(0), fine_ms(0), controllablocchi(false), anomalie(0)
+						   cruscotto(false), finiti(0), fine_ms(0), controllablocchi(false), anomalie(0), ssdscritti(0)
 	{
 		init_mutex(mutex);
 		init_mutex(write_mutex);
@@ -218680,6 +222770,317 @@ static string blocco_controllafine(libzpaq::Decompresser &d, T &io_out, libzpaq:
 	}
 	return cosa;
 }
+#ifndef ANCIENT
+/*
+	66.8r: x -ssd, the small files written by several threads. They were written one at a time (write_mutex), and
+	with a lot of them the time is all there: a file made, written, dated, closed.
+	Here, with write_mutex held, so nobody else is writing: the files that are whole inside this block, and small.
+	The threads touch their own files only; the counters, the CRC-32 for the final check and the progress are of
+	who holds write_mutex, after them. What does not go well here (a file that cannot be made, a full disk) is left
+	as not done: the loop below takes it, from the beginning, with the messages of always.
+	Not here, the loop below: -tar, images, zip, stdout, -chunk, -huge, the streams of a file (after their file), the
+	files sparse at the origin, two names that are the same one for the filesystem (the order says who wins)
+*/
+#ifndef ZPAQ_SSDSCRITTORI
+#define ZPAQ_SSDSCRITTORI 8
+#endif
+#define ZPAQ_SSDPICCOLO ((int64_t)4 << 20)
+#define ZPAQ_SSDGIRO 2048
+struct s_piccolotratto /// fragments one after the other in the block: one write
+{
+	uint64_t q;		 /// in the block
+	uint64_t usize;
+	int64_t	 offset; /// in the file
+	bool	 ultimo; /// up to the end of the file: written even if it is all zeros
+	bool	 scritto; // out: not all zeros
+	uint32_t crc;	  // out
+};
+struct s_piccolo
+{
+	DTMap::iterator				 p;
+	string						 nome;
+	std::vector<s_piccolotratto> tratti;
+	int64_t						 totale;
+	bool						 fatto; // out
+};
+struct s_piccoligiro
+{
+	std::vector<s_piccolo> *lista;
+	size_t					fine;
+	const char			   *dati;
+#ifdef _WIN32
+	volatile LONG prossimo;
+#else
+	volatile int prossimo;
+#endif
+};
+static bool piccolo_scrivi(s_piccolo &io_f, const char *i_dati)
+{
+	if (g_control_c)
+		return false;
+	FP f= myfopen(io_f.nome.c_str(), WB);
+	if (f == FPNULL)
+		return false;
+	int64_t qui	 = 0;
+	bool	bene = true;
+	for (size_t i= 0; bene && (i < io_f.tratti.size()); i++)
+	{
+		s_piccolotratto &t	 = io_f.tratti[i];
+		const char		*dati= i_dati + t.q;
+		uint64_t		 nz	 = 0;
+		while ((nz < t.usize) && (dati[nz] == 0))
+			++nz;
+		t.scritto= (nz < t.usize) || t.ultimo;
+		if (!t.scritto)
+			continue;
+		t.crc= crc32_16bytes(dati, (size_t)t.usize);
+		if (t.offset != qui)
+			bene= (fseeko(f, t.offset, SEEK_SET) == 0);
+		if (bene && (t.usize > 0))
+		{
+#ifdef _WIN32
+			DWORD r= 0;
+			bene   = WriteFile(f, dati, (DWORD)t.usize, &r, NULL) && ((uint64_t)r == t.usize);
+#else
+			bene= (fwrite(dati, 1, (size_t)t.usize, f) == (size_t)t.usize);
+#endif
+		}
+		qui= t.offset + (int64_t)t.usize;
+	}
+#ifndef _WIN32
+	if (bene)
+		bene= (fflush(f) == 0); /// a small file is all in the buffer up to here
+#endif
+	if (!bene)
+	{
+		myfclose(&f);
+		return false;
+	}
+	int64_t attr= io_f.p->second.attr;
+	if ((attr & 0x1ff) == 'w' + 256)
+		attr= 0; /// read-only: later, as for every file
+#ifdef _WIN32
+	/// what close() does, less its fileexists(): a search in the folder for every file, and this one is there for sure.
+	/// Anything strange (a device, a date or the attributes refused): not done, so close() will say it from the loop
+	const int64_t date= io_f.p->second.date;
+	SYSTEMTIME	  st;
+	FILETIME	  ft;
+	st.wYear		= date / 10000000000LL % 10000;
+	st.wMonth		= date / 100000000 % 100;
+	st.wDayOfWeek	= 0; // ignored
+	st.wDay			= date / 1000000 % 100;
+	st.wHour		= date / 10000 % 100;
+	st.wMinute		= date / 100 % 100;
+	st.wSecond		= date % 100;
+	st.wMilliseconds= 0;
+	bene= (GetFileType(f) == FILE_TYPE_DISK) && ((date <= 0) || (SystemTimeToFileTime(&st, &ft) && SetFileTime(f, NULL, NULL, &ft)));
+	myfclose(&f);
+	if (bene && ((attr & 255) == 'w'))
+		bene= SetFileAttributes(utow(io_f.nome.c_str()).c_str(), attr >> 8) != 0;
+	return bene;
+#else
+	close(io_f.nome.c_str(), io_f.p->second.date, attr, f);
+	return true;
+#endif
+}
+ThreadReturn piccoli_thread(void *i_arg)
+{
+	s_piccoligiro *g= (s_piccoligiro *)i_arg;
+	while (true)
+	{
+#ifdef _WIN32
+		const size_t i= (size_t)(InterlockedIncrement(&g->prossimo) - 1);
+#else
+		const size_t i= (size_t)__sync_fetch_and_add(&g->prossimo, 1);
+#endif
+		if (i >= g->fine)
+			break;
+		s_piccolo &f= (*g->lista)[i];
+		try
+		{
+			f.fatto= piccolo_scrivi(f, g->dati);
+		}
+		catch (...)
+		{
+			f.fatto= false;
+		}
+	}
+	return 0;
+}
+/// the same name, for a filesystem that does not look at the case. Empty: not sure, not here
+static string piccoli_chiave(const string &i_nome)
+{
+	string chiave= i_nome;
+	for (size_t i= 0; i < chiave.size(); i++)
+	{
+		const unsigned char c= (unsigned char)chiave[i];
+		if (c >= 128)
+			return "";
+		chiave[i]= (c == '\\') ? '/' : (char)tolower(c);
+	}
+	if ((chiave == "") || (chiave[chiave.size() - 1] == '.') || (chiave[chiave.size() - 1] == ' '))
+		return "";
+	return chiave;
+}
+void ExtractJob::scrivipiccoli(Block &b, const char *i_dati)
+{
+	if ((!flagssd) || (jd.howmanythreads < 2) || (command != 'x') || (b.files.size() < 16) || g_control_c)
+		return;
+	if (jd.flagtest || flagstdout || flagzip || flagramdisk || flagimage || flagzero || flagtar || flaghuge || flag715 || flagdebug3 || (g_chunk_size > 0) || (jd.repack != ""))
+		return;
+#ifdef _WIN32
+	if (flagvhd || flagntfs)
+		return;
+#endif
+	/// where every fragment is in the block
+	std::vector<uint64_t> dove((size_t)b.extracted + 1, 0);
+	for (unsigned k= 0; k < b.extracted; k++)
+	{
+		if (jd.ht[b.start + k].usize < 0)
+			return;
+		dove[k + 1]= dove[k] + (uint64_t)jd.ht[b.start + k].usize;
+	}
+	std::vector<s_piccolo> lista;
+	std::set<string>	   visti, doppi;
+	std::vector<string>	   chiavi;
+	for (size_t ip= 0; ip < b.files.size(); ++ip)
+	{
+		DTMap::iterator p= b.files[ip];
+		if (p->second.date == 0 || p->second.data < 0)
+			continue;
+		s_piccolo f;
+		f.p			 = p;
+		f.nome		 = jd.rename(p->first);
+		f.totale	 = 0;
+		f.fatto		 = false;
+		string chiave= piccoli_chiave(f.nome);
+		if ((chiave != "") && (!visti.insert(chiave).second)) /// of all the files of the block, not only of the small ones
+			doppi.insert(chiave);
+		if ((chiave == "") || (p->second.data != 0) || p->second.donotextractme || p->second.ptr.empty() || isads(p->first) || usahuge(f.nome.c_str()))
+			continue;
+		if ((p->second.attr & 0x200ff) == 0x20000 + 'w') /// sparse at the origin
+			continue;
+		const vector<unsigned> &ptr= p->second.ptr;
+		bool					si = true;
+		for (size_t j= 0; si && (j < ptr.size()); j++)
+		{
+			if ((ptr[j] < b.start) || (ptr[j] >= b.start + b.extracted))
+			{
+				si= false;
+				break;
+			}
+			const unsigned k= ptr[j] - b.start;
+			const uint64_t u= dove[k + 1] - dove[k];
+			if ((j > 0) && (ptr[j] == ptr[j - 1] + 1))
+				f.tratti.back().usize+= u;
+			else
+			{
+				s_piccolotratto t;
+				t.q		 = dove[k];
+				t.usize	 = u;
+				t.offset = f.totale;
+				t.ultimo = false;
+				t.scritto= false;
+				t.crc	 = 0;
+				f.tratti.push_back(t);
+			}
+			f.totale+= (int64_t)u;
+			si= (f.totale < ZPAQ_SSDPICCOLO);
+		}
+		if (!si)
+			continue;
+		f.tratti.back().ultimo= true;
+		lista.push_back(f);
+		chiavi.push_back(chiave);
+	}
+	if (!doppi.empty())
+	{
+		size_t n= 0;
+		for (size_t i= 0; i < lista.size(); i++)
+			if (doppi.find(chiavi[i]) == doppi.end())
+			{
+				if (n != i)
+					lista[n]= lista[i];
+				n++;
+			}
+		lista.erase(lista.begin() + (std::ptrdiff_t)n, lista.end());
+	}
+	if (lista.size() < 16)
+		return;
+	/// the folders first, by this thread only, once each: it was for every file
+	string ultima= "";
+	std::set<string> fatte;
+	for (size_t i= 0; i < lista.size(); i++)
+	{
+		const size_t barra= lista[i].nome.find_last_of("/\\");
+		if (barra == string::npos)
+			continue;
+		const string cartella= lista[i].nome.substr(0, barra + 1);
+		if ((cartella == ultima) || (!fatte.insert(cartella).second))
+			continue;
+		ultima= cartella;
+		makepath(lista[i].nome);
+	}
+	int quanti= std::min((int)jd.howmanythreads, (int)(ZPAQ_SSDSCRITTORI));
+	std::vector<ThreadID> tid((size_t)quanti);
+	for (size_t da= 0; (da < lista.size()) && (!g_control_c); da+= ZPAQ_SSDGIRO)
+	{
+		s_piccoligiro giro;
+		giro.lista	 = &lista;
+		giro.fine	 = std::min(lista.size(), da + (size_t)ZPAQ_SSDGIRO);
+		giro.dati	 = i_dati;
+		giro.prossimo= (int)da;
+		int partiti	 = 1; /// this one
+		while (partiti < quanti)
+		{
+			if (!run_o_meno(tid[(size_t)partiti], piccoli_thread, &giro, (size_t)partiti))
+			{
+				quanti= partiti;
+				break;
+			}
+			partiti++;
+		}
+		piccoli_thread(&giro);
+		for (int k= 1; k < partiti; k++)
+		{
+			join(tid[(size_t)k]);
+#ifdef _WIN32
+			CloseHandle(tid[(size_t)k]);
+#endif
+		}
+		int64_t byte= 0;
+		for (size_t i= da; i < giro.fine; i++)
+		{
+			s_piccolo &f= lista[i];
+			if (!f.fatto)
+				continue;
+			f.p->second.data= (int64_t)f.p->second.ptr.size(); /// done: the loop of always leaves it
+			byte+= f.totale;
+			ssdscritti++;
+			for (size_t k= 0; k < f.tratti.size(); k++)
+			{
+				const s_piccolotratto &t= f.tratti[k];
+				if (!t.scritto)
+					continue;
+				if (t.offset > g_scritti)
+					g_scritti= t.offset;
+				g_fexpected+= t.usize;
+				g_fwritten+= t.usize;
+				s_crc32block mio;
+				mio.crc32	  = t.crc;
+				mio.crc32start= t.offset;
+				mio.crc32size = t.usize;
+				mio.filename  = f.p->first;
+				g_crc32.push_back(mio);
+			}
+		}
+		lock(mutex);
+		total_done+= byte;
+		print_progress(total_size, total_done, -1, -1);
+		release(mutex);
+	}
+}
+#endif // corresponds to #ifndef (#ifndef ANCIENT)
 ThreadReturn decompressThread(void *arg)
 {
 	ExtractJob &job		 = *(ExtractJob *)arg;
@@ -218862,6 +223263,9 @@ ThreadReturn decompressThread(void *arg)
 		lock(job.write_mutex);
 		try /// 65.15a: out of RAM while the files are written (a thread: it was std::terminate)
 		{
+#ifndef ANCIENT
+		job.scrivipiccoli(b, out.c_str()); /// 66.8r: -ssd, the small ones. The loop has the others
+#endif
 		for (unsigned ip= 0; ip < b.files.size(); ++ip)
 		{
 			DTMap::iterator p= b.files[ip];
@@ -218890,8 +223294,16 @@ ThreadReturn decompressThread(void *arg)
 						assert(job.lastdt->second.data < int64_t(job.lastdt->second.ptr.size()));
 						if (flagzip)
 							job.outf= FPNULL; /// the zip is ONE file: do NOT close it
-						else
-							myfclose(&job.outf);
+						else if (myfclose(&job.outf) != 0) /// 66.8s: the rest of it is not written (65.23a)
+						{
+#ifdef unix
+							chiusurafallita(job.jd.rename(job.lastdt->first).c_str());
+#endif
+							lock(job.mutex);
+							job.huge_errore= true;
+							job.nonscritti.insert(job.lastdt->first);
+							release(job.mutex);
+						}
 					}
 					job.lastdt= job.jd.dt.end();
 				}
@@ -218984,7 +223396,10 @@ ThreadReturn decompressThread(void *arg)
 												myprintf("\n\n");
 												myprintf("00701: Make path of %03d\n---\n%s\n---\n", (int)dafare.length(), dafare.c_str());
 											}
-											if ((dafare != "\\") && (dafare != "\\\\") && (dafare != "\\\\?\\"))
+											string normale= dafare; /// 66.8i: \\\\server\\ and the share are not folders to be made
+											myreplaceall(normale, "\\", "/");
+											const bool radiceunc= eunc(normale) && (normale.size() <= franzrootlength(normale));
+											if ((dafare != "\\") && (dafare != "\\\\") && (dafare != "\\\\?\\") && (!radiceunc))
 											{
 												bool creazione= CreateDirectory(utow(dafare.c_str()).c_str(), 0);
 												if (!flaglongpath)
@@ -224215,7 +228630,8 @@ void *scriviramtodisk(void *t)
 			}
 			/// size_t scritti=fwrite(par->data[i],1,par->filesize[i],myfile);
 			par->o_writtenbythread+= scritti;
-			myfclose(&myfile);
+			if ((myfclose(&myfile) != 0) && (scritti == par->filesize[i])) /// 66.8s: a write error, counted below
+				scritti= -1;
 			close(par->filenameondisk[i].c_str(), par->filedate[i], par->fileattr[i]);
 			par->o_timewrite+= (mtime() - startwrite);
 			if (scritti != par->filesize[i])
@@ -227214,6 +231630,12 @@ int versione_estesa(const string &i_exe)
 #ifdef BUILD_FEDORA
 	d+= " BUILD_FEDORA";
 #endif
+#ifdef USE_OPENSSL
+	d+= " USE_OPENSSL";
+#endif
+#ifdef USE_LIBSODIUM
+	d+= " USE_LIBSODIUM";
+#endif
 #ifdef NOJIT
 	d+= " NOJIT";
 #endif
@@ -227244,6 +231666,8 @@ int versione_estesa(const string &i_exe)
 	versione_titolo("What is inside");
 #if (defined(__amd64__) || defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)) && !defined(NOJIT) && !defined(BIG) && !defined(ESX) && !defined(NAS)
 	versione_opzione("JIT", flagnojit ? "inside, but OFF (-nojit, or the system gave no executable memory): ZPAQL interpreted, slower" : "yes: ZPAQL turned into x86 code, fast", !flagnojit);
+#elif defined(FRANZJITARM)
+	versione_opzione("JIT", flagnojit ? "inside, but OFF: ZPAQL interpreted (slower). With -jitarm: turned into ARM code" : "yes, ON (-jitarm): ZPAQL turned into ARM code", !flagnojit); /// 66.8p
 #else
 	versione_opzione("JIT", "no: ZPAQL interpreted (slower; x86 only)", false);
 #endif
@@ -227301,11 +231725,15 @@ int versione_estesa(const string &i_exe)
 #ifdef NOAES
 	versione_sino("encryption -key", "no (-DNOAES)");
 #else
-	versione_sino("encryption -key", "yes (AES-256)");
+	versione_sino("encryption -key", libzpaq::aesni_acceso() ? "yes (AES-256, with AES-NI: fast)" : "yes (AES-256, with tables: no AES-NI in this build or CPU, or -noaesni)"); /// 66.8q
 #endif
 	string franzen= "no (-DNOFRANZEN)";
 #ifndef NOFRANZEN
+#ifdef USE_LIBSODIUM
+	franzen= string("yes, with libsodium ") + franzsodium::simd();
+#else
 	franzen= "yes, with franzsodium (inside)";
+#endif
 #endif
 #ifdef ZPAQFULL ///NOSFTPSTART
 #if !defined(NOFRANZEN) && defined(ZPAQLIBSODIUM)
@@ -227324,6 +231752,17 @@ int versione_estesa(const string &i_exe)
 	versione_sino("e-mail reports", "no (-DNOEMAIL)");
 #else
 	versione_sino("e-mail reports", "yes (-mailfull, -mailprivacy)");
+#ifdef USE_OPENSSL
+	{
+		std::string versione, perche;
+		postami::openssl_pronto(versione, perche);
+		versione_sino("TLS", "with " + versione);
+	}
+#elif defined(ZPAQOPENSSL)
+	versione_sino("TLS", "with " MBEDTLS_VERSION_STRING_FULL " (inside); OpenSSL with -openssl");
+#else
+	versione_sino("TLS", "with " MBEDTLS_VERSION_STRING_FULL " (inside)");
+#endif
 #endif
 	string sha  = "no: SHA-1 and SHA-256 in software";
 	bool   shasi= false;
@@ -227945,6 +232384,15 @@ static const autotestpasso g_autotestpassi[]= {
 	{2, 0, 0, "\"%E\" t \"%Djit2.zpaq\" -verify -out \"%Dout191.txt\" ", "out191.txt", "GOOD: 256 of 256 files as stored and the same on disk", "-m5 written with -jit2, read by the usual JIT"},
 	{2, 0, 0, "\"%E\" a \"%Djitold.zpaq\" \"%Dte\" -m5 ", NULL, NULL, NULL},
 	{2, 0, 0, "\"%E\" t \"%Djitold.zpaq\" -verify -jit2 -out \"%Dout192.txt\" ", "out192.txt", "GOOD: 256 of 256 files as stored and the same on disk", "-m5 written by the usual JIT, read with -jit2"},
+	{2, 0, 0, "\"%E\" a \"%Daesni.zpaq\" \"%Dte\" -m1 -key pippo ", NULL, NULL, NULL}, /// 66.8q
+	{2, 0, 0, "\"%E\" t \"%Daesni.zpaq\" -key pippo -noaesni -verify -out \"%Dout195.txt\" ", "out195.txt", "GOOD: 256 of 256 files as stored and the same on disk", "-key written with AES-NI (if any), read with the tables"},
+	{2, 0, 0, "\"%E\" a \"%Daestab.zpaq\" \"%Dte\" -m1 -key pippo -noaesni ", NULL, NULL, NULL},
+	{2, 0, 0, "\"%E\" t \"%Daestab.zpaq\" -key pippo -verify -out \"%Dout196.txt\" ", "out196.txt", "GOOD: 256 of 256 files as stored and the same on disk", "-key written with the tables, read with AES-NI (if any)"},
+#ifdef FRANZJITARM /// 66.8p
+	{2, 0, 0, "\"%E\" a \"%Djitarm.zpaq\" \"%Dte\" -m5 -jitarm ", NULL, NULL, NULL},
+	{2, 0, 0, "\"%E\" t \"%Djitarm.zpaq\" -verify -out \"%Dout193.txt\" ", "out193.txt", "GOOD: 256 of 256 files as stored and the same on disk", "-m5 written with -jitarm, read by the interpreter"},
+	{2, 0, 0, "\"%E\" t \"%Djitold.zpaq\" -verify -jitarm -out \"%Dout194.txt\" ", "out194.txt", "GOOD: 256 of 256 files as stored and the same on disk", "-m5 written by the interpreter, read with -jitarm"},
+#endif // corresponds to #ifdef (#ifdef FRANZJITARM)
 	{2, 0, 0, "\"%E\" backup \"%Dmultipart.zpaq\" \"%Dte\" -only \"*te/0*\" -xxhashb    -key pippo ", NULL, NULL, NULL},
 	{2, 0, 0, "\"%E\" backup \"%Dmultipart.zpaq\" \"%Dte\" -only \"*te/1*\" -md5b       -key pippo ", NULL, NULL, NULL},
 	{2, 0, 0, "\"%E\" backup \"%Dmultipart.zpaq\" \"%Dte\" -only \"*te/2*\" -xxh3b      -key pippo ", NULL, NULL, NULL},
@@ -228500,7 +232948,7 @@ int Jidac::autotest()
 		return 2;
 	}
 #ifdef ZPAQFULL /// NOSFTPSTART
-#if defined(SFTP) && !defined(NOFRANZEN)
+#if defined(SFTP) && !defined(NOWIREGUARD)
 	/// 66.7a: -wireguard: its crypto (the vectors of the RFCs) and a whole handshake, in memory, with and without preshared key
 	std::string erroriwireguard;
 	if (franzwireguard::prova(erroriwireguard) != 0)
@@ -229813,7 +234261,7 @@ static void rp_controlc()
 /// at once. Not on Windows: there the other threads are stopped first
 static void uscitasubito(int i_codice)
 {
-#ifndef NOFRANZEN
+#ifndef NOWIREGUARD
 	tunnel_alluscita();
 #endif
 	json_alluscita();
@@ -230622,7 +235070,7 @@ int zpaq_main_internal(int argc, const char **argv)
         errorcode = 2;
     }
 #ifdef ZPAQFULL /// NOSFTPSTART
-#if defined(SFTP) && !defined(NOFRANZEN)
+#if defined(SFTP) && !defined(NOWIREGUARD)
     tunnel_fine(); /// 66.7a: -wireguard
 #endif
 #endif /// NOSFTPEND
@@ -230976,17 +235424,22 @@ int Jidac::utf()
 	for (DTMap::iterator p= edt.begin(); p != edt.end(); ++p)
 		if (isdirectory(p->first))
 		{
-			if (p->first.size() > filetoolong)
+			string thedir = p->first;
+#ifdef _WIN32
+			const string nome= senzaesteso(thedir); /// 66.8i: the ? of //?/ (-longpath) is not of the name (all the folders "to be fixed")
+#else
+			const string &nome= thedir;
+#endif
+			if (nome.size() > filetoolong)
 			{
 				longdirs++;
 				if (flagfix255)
 				{
-					myprintf("01311: TOO LONG %08d %Z\n", (int)p->first.size(), p->first.c_str());
+					myprintf("01311: TOO LONG %08d %Z\n", (int)nome.size(), p->first.c_str());
 				}
 			}
-			string thedir = p->first;
-			string ansidir= purgeansi(forcelatinansi(utf8toansi(thedir)), true); // it is a path
-			if (ansidir != thedir)
+			string ansidir= purgeansi(forcelatinansi(utf8toansi(nome)), true); // it is a path
+			if (ansidir != nome)
 			{
 				if (flagverbose)
 				{
@@ -233034,6 +237487,13 @@ static void particorte_aperto(InputArchive &in)
 			if (g_particorte.find(nome) == g_particorte.end())
 				g_particorte[nome]= "an incomplete transaction: it, and what comes after it, are NOT read";
 			break;
+		}
+		/// 66.8o: issue 395: its c block, that says no data, and nothing else in the part: an empty version, not one that
+		/// is cut (backup left them, when nothing had changed, with an .xls or a .ppt: see versionevuota)
+		if ((detti == 0) && (dati == inizio + in.dimparte(i)))
+		{
+			inizio+= in.dimparte(i++);
+			continue;
 		}
 		const int64_t fine = in.finedati(dati, detti, data, false);
 		const bool	  corta= (fine != dati + detti) || (fine > tutto);
@@ -236935,6 +241395,13 @@ int Jidac::robocopy()
 		file of the master too deep to be seen, and not too deep in a slave with a shorter path, was "not in the master"
 		and it was DELETED from the slave. forcelongpath: makelongpath leaves a relative path as it is
 	*/
+	/// 66.8i: the filters too: r c:/data d:/copy -not c:/data/tmp copied tmp all the same (and *tmp* did not)
+	if (!flaglongpath)
+	{
+		longpath_filtri(onlyfiles, files);
+		longpath_filtri(notfiles, files);
+		longpath_filtri(alwaysfiles, files);
+	}
 	flaglongpath= true;
 	for (unsigned int i= 0; i < files.size(); i++)
 		files[i]= forcelongpath(files[i]);
@@ -240647,7 +245114,8 @@ void Jidac::updatehash(DTMap::iterator *i_p, char *i_buf, int i_buflen, uint32_t
 	}
 	else
 		(*i_p)->second.file_crc32= crc32_16bytes(i_buf, i_buflen, (*i_p)->second.file_crc32);
-	if ((g_franzotype == FRANZO_XXHASH64) || (g_franzotype == FRANZO_XXHASH64B))
+	/// 66.8e: -windate too (it was not here: the hash of no data at all, EF46DB3751D8E999, stored for every file)
+	if ((g_franzotype == FRANZO_XXHASH64) || (g_franzotype == FRANZO_XXHASH64B) || (g_franzotype == FRANZO_WINHASH64))
 		if ((*i_p)->second.pfile_xxhash64)
 			(*(*i_p)->second.pfile_xxhash64).add(i_buf, i_buflen);
 	if ((g_franzotype == FRANZO_SHA_1) || (g_franzotype == FRANZO_SHA_1B))
@@ -241043,7 +245511,7 @@ void Jidac::pc_info()
 	else
 	{
 		myprintf("02274: I am not sure this is Intel/AMD CPU (virtual? arm?)\n");
-		if (!flagnojit)
+		if ((!flagnojit) && (!flagjitarm))
 		{
 			color_yellow();
 			myprintf("02275: WARNING: non Intel/AMD CPUs should be compiled with -DNOJIT or run with -nojit\n");
@@ -243585,7 +248053,7 @@ int Jidac::decompress_mime64_to_file(FILE *i_outfile, const char *i_mime64)
 	Section: verify and command w (chunked extraction)
 			 running on pthread
 */
-int Jidac::verify(bool i_readfile, franzrisultati *i_risultati)
+int Jidac::verify(bool i_readfile, franzrisultati *i_risultati, bool i_dopoadd)
 {
 	flagforce	  = true;
 	flagtest	  = true;
@@ -243634,7 +248102,7 @@ int Jidac::verify(bool i_readfile, franzrisultati *i_risultati)
 	for (DTMap::iterator p= dt.begin(); p != dt.end(); ++p)
 		if (p->second.date && p->first != "")
 		{
-			string finalfile= rename(p->first);
+			string finalfile= i_dopoadd ? nomedisco(p->first) : rename(p->first);
 			if (!isdirectory(finalfile))
 				if (p->second.size >= 0) /// 65.14c: an empty file too (its hash is the one of no data). It was > 0: an empty file written afterwards was "all OK"
 					if ((finalfile != "VFILE-l-filelist.txt") && (!ismemfile(finalfile)))
@@ -243734,7 +248202,11 @@ int Jidac::verify(bool i_readfile, franzrisultati *i_risultati)
 				myprintf("02417: g_vss_shadow |%s|\n", g_vss_shadow.c_str());
 				myprintf("02418: thefilename  |%Z|\n", myfiles[i].c_str());
 			}
-			myreplace(myfiles[i], g_replaceme, g_vss_shadow);
+			/// 66.8l: the beginning only. In q g_replaceme is "" and the names are the ones of the link: the shadow copy was
+			/// put in front of the whole name, and q -verify found no file at all
+			const string &davanti= (g_replaceme != "") ? g_replaceme : g_franzsnap;
+			if ((myfiles[i].size() > davanti.size()) && (myfiles[i][davanti.size()] == '/') && (stringtolower(myfiles[i].substr(0, davanti.size())) == stringtolower(davanti)))
+				myfiles[i]= g_vss_shadow + myfiles[i].substr(davanti.size());
 			if (flagdebug3)
 				myprintf("02419: thefilename  |%s|\n", myfiles[i].c_str());
 		}
@@ -243932,41 +248404,25 @@ int Jidac::verify(bool i_readfile, franzrisultati *i_risultati)
 void Jidac::handleflaglongpath()
 {
 #ifdef _WIN32
+	g_longpathunc = false;
+	g_longpathfile= false;
+	for (unsigned int i= 0; i < tofiles.size(); i++) /// 66.8i: -to //server/share is a folder: "cannot write on" //server/
+		if (euncradice(senzaesteso(tofiles[i])))
+			tofiles[i]+= "/";
 	if (!flaglongpath)
 		return;
-	/// check if some kind of UNC Windows path \\franzk\pippo\..., turn OFF flaglongpath
+	/// 66.8i: a -to on a share works as the others. -longpath was turned off (02438), and //?/UNC/ refused (02437): what is
+	/// over 260 characters was not extracted. For x too
 	for (unsigned int i= 0; i < tofiles.size(); i++)
 	{
-		if (islonguncpath(tofiles[i]))
-		{
-			myprintf("02437: error, cannot work on explicit UNC -to\n");
-			error("explicit UNC -to");
-		}
-		if (iswindowsunc(tofiles[i]))
-		{
-			myprintf("02438: found UNC Windows, incompatible with -longpath, turning OFF %Z\n", tofiles[i].c_str());
-			flaglongpath= false;
-			break;
-		}
+		if (eunc(tofiles[i]) || islonguncpath(tofiles[i]))
+			g_longpathunc= true;
+		tofiles[i]= forcelongpath(tofiles[i]); /// relative => absolute, then //?/
+		if (flagdebug3)
+			myprintf("02441: tofiles %d %s\n", (int)i, tofiles[i].c_str());
 	}
-	for (DTMap::iterator p= dt.begin(); p != dt.end(); ++p)
-		if (iswindowsunc(p->first))
-		{
-			myprintf("02439: found UNC Windows, incompatible with -longpath, turning OFF %Z\n", p->first.c_str());
-			flaglongpath= false;
-			break;
-		}
-	if (flaglongpath)
-		if (tofiles.size() > 0)
-		{
-			for (unsigned int i= 0; i < tofiles.size(); i++)
-				tofiles[i]= forcelongpath(tofiles[i]); /// relative => absolute, then //?/
-			if (flagverbose || flagdebug)
-				myprintf("02440: INFO: setting Windows' long filenames\n");
-			if (flagdebug3)
-				for (unsigned int i= 0; i < tofiles.size(); i++)
-					myprintf("02441: tofiles %d %s\n", (int)i, tofiles[i].c_str());
-		}
+	if (tofiles.size() > 0)
+		myprintf("02440: INFO: setting Windows' long filenames\n");
 #endif // corresponds to #ifdef (#ifdef _WIN32)
 }
 /*
@@ -244554,6 +249010,7 @@ static inline int64_t ram_liberaora()
 }
 int Jidac::extractw()
 {
+	g_closenonscritti= 0; /// 66.8s
 	myprintf("02442: **** CHUNKED EXTRACTION/TEST ****\n");
 	franz_mallocgrandi(); /// 66.5g
 	/// 65.15b tw = w -ramdisk -test -checksum -ssd; a folder after the archive: -verify against it, as t archive folder
@@ -244921,14 +249378,19 @@ int Jidac::extractw()
 			{
 				if (p->second.size == 0)
 				{
+#ifdef _WIN32
+					/// 66.8i: an empty file with an accent, or //?/ (-longpath): not written, and w ended there, with nothing
+					FILE *myfile= _wfopen(utow(thefolder.c_str()).c_str(), L"wb");
+#else
 					FILE *myfile= fopen(thefolder.c_str(), "wb");
+#endif
 					if (myfile == NULL)
 					{
 						myprintf("02456! cannot write on thefolder %Z\n", thefolder.c_str());
 						seppuku(2); /// 65.25z24: it was exit(0), all OK
 					}
 					fclose(myfile);
-					close(thefolder.c_str(), p->second.data, p->second.attr);
+					close(thefolder.c_str(), p->second.date, p->second.attr); /// 66.8i: it was .data: an empty file without its date
 				}
 			}
 		}
@@ -245718,6 +250180,8 @@ int Jidac::extractqueue2(int i_chunk, int i_chunksize, int64_t i_windowoffset, i
 			join(tid[i]);
 	}
 	g_anomalieblocchi+= job.anomalie; /// 65.15y: conlastoria makes tw a WARNING with them
+	if (g_closenonscritti > 0) /// 66.8s: said by the threads (10265)
+		errors++;
 	printbar(' ', false);
 	myprintf("\r");
 	if (job.windowed)
@@ -245791,10 +250255,13 @@ int Jidac::extractqueue2(int i_chunk, int i_chunksize, int64_t i_windowoffset, i
 						}
 					}
 					bool lastwindow= job.window_start + job.window_size == (uint64_t)windowfile->second.size;
+					const int64_t chiusi= g_closenonscritti; /// 66.8s
 					if (lastwindow && errors == 0)
 						close(finalfile.c_str(), windowfile->second.date, windowfile->second.attr, myfile);
-					else
-						myfclose(&myfile);
+					else if (myfclose(&myfile) != 0)
+						g_closenonscritti++;
+					if (g_closenonscritti > chiusi)
+						errors++;
 				}
 			}
 			errors+= controllo;
@@ -246066,6 +250533,13 @@ int Jidac::extractqueue2(int i_chunk, int i_chunksize, int64_t i_windowoffset, i
 		errors++;
 	if (t_fileerror)
 		errors++;
+	if (t_writeerror) /// 66.8s: they were shown by -verbose only (on *nix rc 0, if it was fclose() that failed)
+	{
+		color_red();
+		myprintf("10267! %s file(s) NOT written whole: is the disk full?\n", migliaia(t_writeerror));
+		color_restore();
+		errors++;
+	}
 	bool issomething= (t_filecrcerror || t_fileerror || (t_crcsize != expected) || t_filewithoutcrc || (t_hashedsize != expected) || (t_filesnotchecked != 0) || (t_fileok != file_expected));
 	if (flagverbose)
 		if (flagverify || flagchecksum)
@@ -251073,10 +255547,23 @@ int Jidac::testbackup()
 
 	int minimo = g_rangefrom;
 	int massimo= g_rangeto;
+	if (g_rangelast > 0) /// 66.8o: issue 395: -range ::X, the last X. It was not looked at: all of them, without a word
+	{
+		minimo= maxriga - g_rangelast;
+		if (minimo < 1)
+			myprintf("46831$ -range ::%d: the backup has %d part(s), all of them are checked\n", g_rangelast, maxriga - 1);
+		massimo= maxriga - 1;
+	}
 	if (minimo < 1)
 		minimo= 1;
 	if ((massimo > maxriga - 1) || (massimo < minimo))
 		massimo= maxriga - 1;
+	if ((minimo > massimo) && (maxriga > 1)) /// 66.8o: -range 7 on 5 parts: "GOOD: no parts to check"
+	{
+		myprintf("46832! -range: the backup has %d part(s), there is no part %d: nothing checked\n", maxriga - 1, minimo);
+		fclose(myfile);
+		return 2;
+	}
 
 	myprintf("02733: Rows in backup %08d from %08d to %08d\n", maxriga - 1, minimo, massimo);
 	vector<string>	filenames;
@@ -251553,21 +256040,27 @@ int Jidac::testbackup()
 		risultati.nota(filedate[filedate.size() - 1], "last part");
 	/// 65.20s: as t, OK only if all is right. I decided. Every part can be good and the backup not readable: l t x
 	/// need the index (without it: "Archive not found"), the next backup starts from it, and t x read every part on
-	/// the disk (one more, not in the list, as after a run stopped half way: "cannot read_archive"). Always checked;
-	/// -paranoid still compares the index with the parts
+	/// the disk (one more, not in the list, as after a run stopped half way: "cannot read_archive"). Always checked.
+	/// 66.8o: I decided: after the hashes, what is inside (the index whole, a part cut, the index against the parts) is
+	/// looked at by -paranoid only. An encrypted backup stopped here, always, waiting for its password
+	int indicechiuso= 0; /// 1 its password was not given, 2 it is wrong
 	if ((!fileexists(indexname)) && (!fileexists(franzenname(indexname))))
 	{
 		myprintf("66853! The index <<%Z>> is not there: l t x on this backup say \"archive not found\"\n", indexname.c_str());
 		risultati.problema(2, "the index is not there");
 	}
-	else
+	else if (flagparanoid)
 	{
-		/// its content only when it can be opened: in clear, or with its password (-key for AES, -franzen for a
-		/// .franzen). testbackup of an encrypted backup with no password checks the parts only, as before
-		const bool franzenindice= (!fileexists(indexname));
-		const bool apribile		= franzenindice ? (g_franzen != "") : (is_file_zpaq(indexname) || (g_password != NULL));
+#ifdef NOFRANZEN
+		const bool apribile= fileexists(indexname);
+#else
+		const bool apribile= true;
+#endif
 		if (!apribile)
-			myprintf("66857: The index is encrypted and its password was not given: only its presence is checked\n");
+		{
+			myprintf("46834$ The index is a Franzen file, and this build has no Franzen (NOFRANZEN): it cannot look inside it\n");
+			indicechiuso= 1;
+		}
 		else
 		{
 			Jidac copiaindice(*this);
@@ -251596,12 +256089,13 @@ int Jidac::testbackup()
 			{
 				if (strstr(e.what(), "password incorrect") != NULL)
 					sbagliata= true;
-				else if (strstr(e.what(), "password") != NULL)
+				else if ((strstr(e.what(), "password") != NULL) || (strstr(e.what(), "NOAES") != NULL)) /// 66.8o: NOAES
 					password= true;
 				else
 					erroriindice++;
 			}
 			g_tantiarchivi= prima;
+			indicechiuso  = sbagliata ? 2 : (password ? 1 : 0);
 			if (sbagliata)
 			{
 				myprintf("46304! The password given does not open the index <<%Z>>\n", indexname.c_str());
@@ -251617,6 +256111,7 @@ int Jidac::testbackup()
 		}
 	}
 	/// 65.25z16: the index is whole, and the hashes are right, when a part is cut too
+	if (flagparanoid && (indicechiuso == 0)) /// 66.8o
 	{
 		string	  oltre= "";
 		const int corte= cercaparticorte(zpaqchunks, oltre);
@@ -251644,7 +256139,11 @@ int Jidac::testbackup()
 			risultati.esito(franzrisultati::DIS_ECCESSO, archivechunks.partarray[k].filename, archivechunks.partarray[k].size, "", "not in the list of the backup");
 		}
 	}
-	if (flagparanoid)
+	if (!flagparanoid)
+		risultati.nota("the index and the parts are not opened (-paranoid does it)", "content");
+	else if (indicechiuso != 0) /// 66.8o: it asked for the password again, or it ended without the report
+		risultati.problema(2, (indicechiuso == 2) ? "-paranoid not done" : "-paranoid not done: the index cannot be opened");
+	else
 	{
 		if (fileexists(indexname) || fileexists(franzenname(indexname))) /// 65.11l: or the index as a franzen file
 		{
@@ -256849,11 +261348,15 @@ static bool scantroppolunghi()
 	if (g_scannonletti > 0) /// 65.25z20
 	{
 		color_yellow();
-		myprintf("46378$ %s folders (or names) cannot be read: they are NOT in the archive, with what is in there (see above)\n", migliaia(g_scannonletti));
+#ifdef _WIN32
+		myprintf("46378$ %s folder(s) cannot be read: what is in there was NOT added (see above)\n", migliaia(g_scannonletti)); /// 66.8i
+#else
+		myprintf("46378$ %s folders (or names) cannot be read: NOT added, with what is in there (see above)\n", migliaia(g_scannonletti));
+#endif
 		color_restore();
 	}
 	if (g_scantroppolunghi <= 0)
-		return (g_scanrisorse > 0) || (g_scannonletti > 0);
+		return (g_scanrisorse > 0) || (g_scannonletti > 0) || (g_scantenuti > 0); /// 66.8j: g_scantenuti
 	color_yellow();
 	myprintf("72411$ %s files/folders NOT archived: path too long for the filesystem (ENAMETOOLONG, see above)\n", migliaia(g_scantroppolunghi));
 	color_restore();
@@ -265866,6 +270369,63 @@ static void tw_cruscotto(ExtractJob &io_job, vector<ThreadID> &io_tid, const str
 		myprintf((io_job.messaggi[i].first + " %s\n").c_str(), io_job.messaggi[i].second.c_str());
 	io_job.messaggi.clear();
 }
+/*
+	66.8m: t archive folder, and -test after a (backup, q): what a leaves out is not IN EXCESS on the disk. It was with a -not or an
+	-only (rc 1 or 2 on a good archive), and always with q, that leaves out C:/Windows by itself. By the very selection of a:
+	- left out by what was asked (-not -only -minsize -maxsize): not compared at all, even if the archive has it (of a run before)
+	- never taken by a (System Volume Information, the recycle bin...): not in excess, but compared if the archive has it
+*/
+void Jidac::testverify_esclusi(int64_t &o_file, int64_t &o_cartelle)
+{
+	const string  prima		 = g_optional;
+	const int64_t segnaposti = g_segnaposti;
+	const int64_t segnapostib= g_segnapostibyte;
+	const bool	  filtri	 = (notfiles.size() > 0) || (onlyfiles.size() > 0);
+	g_optional				 = ""; /// (versum: everything is selected)
+	for (DTMap::iterator p= edt.begin(); p != edt.end();)
+	{
+		DTMap::iterator q	 = p++;
+		const string	nome = vss_nomecollegamento(q->first);
+		const bool		preso= isselected(nome.c_str(), false, q->second.size);
+		if (preso && (!filtri))
+			continue;
+		DTMap::iterator a= dt.find(rename(q->first));
+		if (preso || ((a != dt.end()) && (all || a->second.date) && (!filtrato(nome, q->second.size))))
+		{
+			if (a != dt.end())
+				a->second.data= '-'; /// (on the disk: see below)
+			continue;
+		}
+		if (a != dt.end())
+			dt.erase(a);
+		if (isdirectory(q->first))
+			o_cartelle++;
+		else
+			o_file++;
+		edt.erase(q);
+	}
+	if (filtri) /// a folder left out is not even scanned: what the archive has of it (of a run before)
+		for (DTMap::iterator p= dt.begin(); p != dt.end();)
+		{
+			DTMap::iterator a= p++;
+			if (a->second.data == '-')
+				a->second.data= 0;
+			else if (filtrato(nomescandito(a->first), -1))
+			{
+				if (a->second.date)
+				{
+					if (isdirectory(a->first))
+						o_cartelle++;
+					else
+						o_file++;
+				}
+				dt.erase(a);
+			}
+		}
+	g_optional		= prima;
+	g_segnaposti	= segnaposti;
+	g_segnapostibyte= segnapostib;
+}
 int Jidac::testverify()
 {
 	if (files.size() == 0)
@@ -265914,37 +270474,14 @@ int Jidac::testverify()
 		65.20v (B024): t x.zpaq lunghi -longpath scanned lunghi by its plain name: Windows stops at MAX_PATH, the
 		long files "not on disk" (66861). Scanned in the extended form (//?/w:/here/lunghi/), the names back to
 		the ones a writes (lunghi/... for a plain relative folder, w:/here/lunghi/... otherwise) by rename(),
-		files[i] => tofiles[i]. Not with -to, not with wildcards (as before)
+		files[i] => tofiles[i]. 66.8i: by the function of a: a share, a file, a mask, a -to too
 	*/
-	if (flaglongpath && (tofiles.size() == 0) && (searchfrom == "") && (replaceto == ""))
-	{
-		bool fattibile= true;
-		for (unsigned i= 0; i < files.size(); ++i)
-			if ((files[i] == "") || (mypos("*", files[i]) != -1) || (mypos("?", files[i]) != -1) || iswindowsunc(files[i]) || islongpath(files[i]) || islonguncpath(files[i]))
-				fattibile= false;
-		if (fattibile)
-			for (unsigned i= 0; i < files.size(); ++i)
-			{
-				string	   lungo	= forcelongpath(files[i]);
-				string	   scritto	= longpath_relativo(files[i]);
-				const bool cartella = direxists(files[i]);
-				myreplaceall(lungo, "\\", "/");
-				if (scritto == "")
-					scritto= islongpath(lungo) ? lungo.substr(4) : lungo;
-				if (cartella)
-				{
-					if (lungo[lungo.size() - 1] != '/')
-						lungo+= '/';
-					if (scritto[scritto.size() - 1] != '/')
-						scritto+= '/';
-				}
-				if (flagdebug3)
-					myprintf("66863: -longpath t: scan <<%Z>> as <<%Z>>\n", lungo.c_str(), scritto.c_str());
-				files[i]= lungo;
-				tofiles.push_back(scritto);
-			}
-	}
+	if (flaglongpath)
+		longpath_sorgenti(files, tofiles);
+	else
+		uncradici(files, tofiles);
 #endif // corresponds to #ifdef (#ifdef _WIN32)
+	fileincartella(files, tofiles); /// 66.8j: as a does
 
 	uint64_t howmanyfiles= 0;
 	g_bytescanned		 = 0;
@@ -266017,6 +270554,11 @@ int Jidac::testverify()
 				dt.erase(q);
 		}
 	}
+
+	/// 66.8m: (not in xc: the names of the folder restored have their own way, above)
+	int64_t esclusifile= 0, esclusicartelle= 0;
+	if (g_tverifica_solo == "")
+		testverify_esclusi(esclusifile, esclusicartelle);
 
 	if (flagdebug3)
 	{
@@ -266251,7 +270793,7 @@ int Jidac::testverify()
 			else if (p->second.data == '-')
 				rapporto.esito(franzrisultati::DIS_MANCANTE, p->first, cartella ? 0 : p->second.size);
 			else if (p->second.data == '+')
-				rapporto.esito(franzrisultati::DIS_ECCESSO, p->first, cartella ? 0 : p->second.size);
+				rapporto.esito(franzrisultati::DIS_ECCESSO, flagvss ? vss_nomedisco(p->first) : p->first, cartella ? 0 : p->second.size); /// 66.8l: not //?/GLOBALROOT/...
 		}
 		if (p->second.data == '=')
 		{
@@ -266338,6 +270880,12 @@ int Jidac::testverify()
 		rapporto.problema(2, "the archive is damaged (" + string(migliaia(errors)) + " error(s) reading it), whatever the compare with the folder says");
 	if (azzeratit > 0)
 		rapporto.nota(hashzero_testo(azzeratit));
+	if ((esclusifile + esclusicartelle) > 0) /// 66.8m: said, always: it is not a test of them
+	{
+		rapporto.nota(franzrisultati::plurale(esclusifile, "file") + " and " + franzrisultati::plurale(esclusicartelle, "folder") + " left out as a does (-not -only -minsize -maxsize, system folders): not compared");
+		if (filelist.empty())
+			rapporto.problema(1, "nothing compared: everything is left out");
+	}
 #ifdef _WIN32
 	flagtar= tarvero; /// 65.24y
 #endif
@@ -270382,7 +274930,8 @@ void Jidac::extractstreaming()
 							else
 							{ // end of file
 								if (outf != FPNULL)
-									myfclose(&outf);
+									if (myfclose(&outf) != 0) /// 66.8s
+										g_streamingnonscritti++;
 								outf = FPNULL;
 								dtptr= dt.end();
 							}
@@ -274266,43 +278815,7 @@ int Jidac::extract()
 		setmode(1, O_BINARY); // yes, we want binary
 #endif						  // corresponds to #ifdef (#ifdef _WIN32)
 	}
-#ifdef _WIN32
-	/// check if some kind of UNC Windows path \\franzk\pippo\..., turn OFF flaglongpath
-
-	if (flaglongpath)
-	{
-		for (unsigned int i= 0; i < tofiles.size(); i++)
-		{
-			if (islonguncpath(tofiles[i]))
-			{
-				myprintf("00867! error, cannot extract on explicit UNC -to\n");
-				return 2;
-			}
-			if (iswindowsunc(tofiles[i]))
-			{
-				myprintf("00868: found UNC Windows, incompatible with -longpath, turning OFF %Z\n", tofiles[i].c_str());
-				flaglongpath= false;
-				break;
-			}
-		}
-		for (DTMap::iterator p= dt.begin(); p != dt.end(); ++p)
-			if (iswindowsunc(p->first))
-			{
-				myprintf("00869: found UNC Windows, incompatible with -longpath, turning OFF %Z\n", p->first.c_str());
-				flaglongpath= false;
-				break;
-			}
-		if ((flaglongpath) && (tofiles.size() > 0))
-		{
-			for (unsigned int i= 0; i < tofiles.size(); i++)
-				tofiles[i]= forcelongpath(tofiles[i]); /// relative => absolute, then //?/
-			myprintf("00870: INFO: setting Windows' long filenames\n");
-			if (flagdebug3)
-				for (unsigned int i= 0; i < tofiles.size(); i++)
-					myprintf("00871: Tofiles %d %s\n", (int)i, tofiles[i].c_str());
-		}
-	}
-#endif // corresponds to #ifdef (#ifdef _WIN32)
+	handleflaglongpath(); /// 66.8i: as w
 	if (flagparanoid)
 	{
 		if (tofiles.size() == 0)
@@ -274358,6 +278871,10 @@ int Jidac::extract()
 							if (onlyname != "")
 							{
 								tofiles[0]+= onlyname;
+#ifdef _WIN32
+								/// 66.8i: -longpath put the whole path below it: dir/file.txt/C_/folder/file.txt
+								g_longpathfile= flaglongpath && (command == 'x');
+#endif
 								myprintf("00876: MAGIC: selected 1 file extracting to a folder => merge to %Z\n", tofiles[0].c_str());
 							}
 						}
@@ -274615,20 +279132,9 @@ int Jidac::extract()
 		}
 		else
 		{
+			/// 66.8i: the names of a share go back on it (it was the warning 00894, and nothing over 260 characters)
 			if (flagdebug)
-				myprintf("00893: -longpath, check for some UNC\n");
-			/// extract longpath files, from UNC, is not so easy
-			/// spaghetti? well, it is not my fault, it is Windows' lasagna-code
-			for (DTMap::iterator p= dt.begin(); p != dt.end(); ++p)
-				if (iswindowsunc(p->first))
-				{
-					myprintf("\n\n");
-					myprintf("00894$ WARNING: -longpath with Windows UNC, use ONE -to something /  -find -replace to manually adjust\n");
-					myprintf("00895: zpaqfranz x z:\\1.zpaq -find //franzk/z/NS -replace \\\\?\\z:\\here -longpath\n");
-					myprintf("00896: zpaqfranz x z:\\1.zpaq -find //franzk/z/NS -replace \\\\?\\UNC\\nas\\share\\somewhere -longpath\n");
-					myprintf("00897: zpaqfranz x z:\\1.zpaq -to z:\\here -longpath  [note: ONLY ONE local folder]\n\n");
-					break;
-				}
+				myprintf("00893: -longpath, no -to or more than one\n");
 		}
 	}
 #endif // corresponds to #ifdef (#ifdef _WIN32)
@@ -274770,6 +279276,7 @@ int Jidac::extract()
 	g_nomicollisi	  = 0;
 	g_closefalliti	  = 0;
 	g_closedispositivi= 0;
+	g_closenonscritti = 0; /// 66.8s
 	g_nomicambiati	  = false;
 
 #ifdef _WIN32
@@ -275826,6 +280333,8 @@ int Jidac::extract()
 	if (job.ram_atteso)
 		myprintf("03666: RAM: at most %d blocks decompressed at the same time (%d threads)\n", job.ram_maxattivi, howmanythreads);
 #ifndef ANCIENT
+	if (flagverbose && (job.ssdscritti > 0)) /// 66.8r
+		myprintf("10264: -ssd: %s small files written in parallel\n", migliaia(job.ssdscritti));
 	/// a write that did not go through is an error (not a "strange thing" at the very end)
 	if (job.huge_errore)
 		errors= 2;
@@ -276008,7 +280517,12 @@ int Jidac::extract()
 						if (w != n)
 							break;
 					}
-					myfclose(&myfile);
+					if (myfclose(&myfile) != 0) /// 66.8s
+					{
+#ifdef unix
+						chiusurafallita(fn.c_str());
+#endif
+					}
 
 					string hashstringato;
 					if (myhash != "")
@@ -276441,6 +280955,14 @@ int Jidac::extract()
 		errors= 2;
 	if ((g_closedispositivi > 0) && (errors < 2)) /// 65.16i: a "file" that was a device: its data are not there
 		errors= 2;
+	if (g_closenonscritti > 0) /// 66.8s
+	{
+		color_red();
+		myprintf("10266! %s file(s) NOT written whole: is the disk full?\n", migliaia(g_closenonscritti));
+		color_restore();
+		if (errors < 2)
+			errors= 2;
+	}
 	if (((g_nomicollisi > 0) || (g_closefalliti > 0)) && (errors == 0)) /// 65.16i: names changed, or a date not set
 		errors= 1;
 	if (nienteselezionato && (errors == 0))
@@ -296670,6 +301192,45 @@ bool cp_paranoica(const string &i_sorgente, const string &i_destinazione, bool i
 	return ok;
 }
 
+/// A missing multipart update has unknown length. A missing -chunk part *inside*
+/// a transaction can have the same size as the preceding full chunk. Keep its
+/// logical space so that the next index and AES offsets still line up. No data
+/// from this estimate are accepted without the ordinary fragment and file checks.
+void InputArchive::rp_riallinea()
+{
+	if ((g_rp_salvanome != fn) || (sz.size() < 3))
+		return;
+	const int64_t torna= tell();
+	int64_t pos= 0;
+	for (unsigned i= 1; i + 1 < sz.size(); ++i)
+	{
+		pos+= sz[i - 1];
+		if ((sz[i] != 0) || (sz[i - 1] <= 0))
+			continue;
+		if (!rp_buchi.count(i - 1))
+		{
+			char testa[ZPAQ_CBLOCCO];
+			const int64_t da= (i == 1) ? torna : pos - sz[i - 1];
+			int64_t n= 0, dati= 0, data= 0;
+			const int letti= leggiinizio(da, testa, true);
+			if (leggibloccoc(testa, letti, da, n, dati, data))
+			{
+				if (n <= pos - dati)
+					continue; /// a complete update, not a split data block
+			}
+			else if (finisceblocco(*this, pos, true))
+				continue;
+		}
+		rp_buchi.insert(i);
+		sz[i]= sz[i - 1];
+		total_sz+= sz[i];
+		qp_parte= 0;
+		qp_inizio= 0;
+	}
+	if (!rp_buchi.empty())
+		seek(torna, SEEK_SET);
+}
+
 /*
 	65.16a: repack archive versions -to new.zpaq [-m X] [-force] [-key X] [-t N] [-nodashboard]
 	A new archive with only the versions given: 1,5,10-20 (version 1, version 5, from 10 to 20; in any
@@ -296681,8 +301242,8 @@ bool cp_paranoica(const string &i_sorgente, const string &i_destinazione, bool i
 	its c block (-until with a date says the same). The fragments are numbered again from 1, in the order
 	they are written (a d block has 0 as its first fragment: movable, see add); a fragment goes into the
 	first version taken whose files use it (every fragment of a version is used by a file of it, as
-	read_archive -until wants), and a d block of the old archive that no version taken uses is never
-	read. Not carried: VFILE-info, the -lfast history and the state of -fastadd (they
+	read_archive -until wants). The source is checked in full, even what no version taken uses.
+	Not carried: VFILE-info, the -lfast history and the state of -fastadd (they
 	speak of the versions of the old archive: the next add starts them again). VCOMMENT goes with its
 	version, renumbered.
 	Apart from the rest of the program: its own reader of the index (c h i blocks; strict: what does not
@@ -296695,13 +301256,14 @@ bool cp_paranoica(const string &i_sorgente, const string &i_destinazione, bool i
 	with ????, a backup)
 	65.16b: what it does is shown (rp_cruscotto): on a console the map of the archive (franzdash, as cp and
 	f), its cells filled while the index is read, then the state of its d blocks: skipped (no version taken
-	uses it: never read), to do, read, decompressed and checked, compressed, written. Compressed and written
+	uses it: not written), to do, read, decompressed and checked, compressed, written. Compressed and written
 	are seen as one: the CompressJob of add says when a block is written, not when it is compressed. Then the
 	map of the new archive while it is checked. -nodashboard (and an ANCIENT build): a line every second
 	65.16c: the encryption of the output, as the switches of password: as the source by default; -key2 X
 	another AES key (-key2 . none: AES => plain), -franzen2 X another Franzen password (. none); -franzen on a
 	source without Franzen: the output with it. So plain, AES, Franzen, AES+Franzen into any of them
 	65.16d: -all instead of the list: every version (the archive compressed again, or encrypted again)
+	66.8d: a hasher (-blake3...): the hash of the files changed too; -rehash: only that, the data copied (rp_rehash)
 */
 /// a fragment of an archive read by repack
 struct rp_frammento
@@ -296749,6 +301311,16 @@ struct rp_archivio
 	vector<rp_blocco>	 blocchi;
 	bool				 incompleta; /// a transaction not finished at the end: ignored, as everybody does
 	int64_t				 dimensione;
+	/// 66.8e, a damaged archive with -force: the fragments lost (empty: none), the blocks not good but with good fragments
+	vector<bool>		 persi;
+	std::set<uint32_t>	 parziali;
+	/// -quick and -rehash read the compressed bytes again. Only copy the bytes we checked.
+	struct rp_verificato
+	{
+		char sha1[20];
+		bool mobile; /// a nonzero first fragment in the trailer cannot be renumbered by rp_rinomina
+	};
+	vector<rp_verificato> verificati;
 	rp_archivio() : incompleta(false), dimensione(0)
 	{
 	}
@@ -297146,6 +301718,7 @@ void rp_cruscotto::righe(const string &i_riga1, const string &i_riga2)
 void rp_cruscotto::lavoro(int64_t i_totale, int64_t i_dacomprimere)
 {
 	m_modo		  = 2;
+	m_letti		  = 0; /// 66.8d: the ones read for the hash are not of this work
 	m_dafare	  = i_totale;
 	m_dacomprimere= i_dacomprimere;
 	m_inizio	  = mtime();
@@ -297571,14 +302144,65 @@ static int64_t rp_cifre(const string &i_nome, size_t i_da, size_t i_quante)
 	finished (its c says -1) ends the reading: it is not a version. "" if good, else what is wrong.
 	io_cr (or NULL): where it is, for the map
 */
+/*
+	66.8e: a version whose i block is lost with no hole left (the numbers are right, every block is good): its fragments are
+	of no file. The same thing t says with 72414: there a warning, here not a perfect archive (it was "all OK", with the
+	files missing from the new one). The -lfast history and the state of -fastadd use fragments too: i_usato has them
+*/
+static string rp_orfani(const rp_archivio &i_arc, const vector<bool> &i_usato)
+{
+	string	risultato;
+	int64_t altre= 0;
+	for (size_t v= 1; v < i_arc.versioni.size(); ++v)
+	{
+		const size_t fine= (v + 1 < i_arc.versioni.size()) ? i_arc.versioni[v + 1].primo : i_arc.frammenti.size();
+		int64_t		 n	 = 0;
+		for (size_t f= i_arc.versioni[v].primo; f < fine; ++f)
+			if ((f >= i_usato.size()) || (!i_usato[f]))
+				++n;
+		if (n == 0)
+			continue;
+		if (risultato == "")
+			risultato= "version " + itos((int64_t)v) + ": " + itos(n) + " fragment(s) used by no file: a lost i block? (files missing, or as they were in the version before)";
+		else
+			++altre;
+	}
+	if (altre > 0)
+		risultato+= ", and " + itos(altre) + " more version(s) like it";
+	return risultato;
+}
+/// Same invariants as t (vinfo_controlla), including a salt added or removed by password.
+static bool rp_vinfo(const rp_versione &v, int i_numero, int64_t i_offset, const string &i_info)
+{
+	if (i_info.empty())
+		return true;
+	map<string, string> campi;
+	int gen= 0;
+	if (!vinfo_leggi(i_info, campi, gen))
+		return true; /// not understood (a newer zpaqfranz?): skipped, as t does
+	int64_t aggiunti= 0, valore= 0;
+	for (size_t i= 0; i < v.record.size(); ++i)
+		if (v.record[i].data != 0)
+			++aggiunti;
+	const int64_t tolti= (int64_t)v.record.size() - aggiunti + (v.commento ? 1 : 0);
+	return (!vinfo_decimale(campi, "v", valore) || (valore == i_numero)) &&
+		   (!vinfo_decimale(campi, "fr", valore) || (valore == v.primo)) &&
+		   (!vinfo_decimale(campi, "iu", valore) || (valore == aggiunti)) &&
+		   (!vinfo_decimale(campi, "id", valore) || (valore == tolti)) &&
+		   (!vinfo_decimale(campi, "ps", valore) || (valore == i_offset) || (i_offset - valore == (g_password ? 32 : -32)));
+}
+
 static string rp_leggi(const string &i_nome, rp_archivio &o_arc, rp_cruscotto *io_cr)
 {
+	vector<bool> usato; /// 66.8e: the fragments somebody uses
+	bool		 verificabile= true; /// (the old filelistpointer: record: where its data are is not known)
 	o_arc= rp_archivio();
 	o_arc.versioni.resize(1);
 	o_arc.frammenti.resize(1);
 	try
 	{
 		InputArchive in(i_nome.c_str()); /// 65.16c: Franzen too (-franzen), AES (-key): InputArchive decrypts
+		in.rp_riallinea();
 		if (!in.isopen())
 			return "cannot open it";
 		o_arc.dimensione= in.totalsize();
@@ -297592,10 +302216,13 @@ static string rp_leggi(const string &i_nome, rp_archivio &o_arc, rp_cruscotto *i
 		int64_t	 datiqui = 0; /// where the next d block of this version is
 		int64_t	 datifine= 0; /// where its d blocks end
 		uint32_t attesoi = 1; /// its next i block
+		string info;
+		int64_t inizio= pos;
 		while (pos < o_arc.dimensione)
 		{
 			if (io_cr != NULL)
 				io_cr->letto(pos, (int)o_arc.versioni.size() - 1);
+			const int64_t posizione= pos;
 			in.seek(pos, SEEK_SET);
 			libzpaq::Decompresser d;
 			d.setInput(&in);
@@ -297645,6 +302272,10 @@ static string rp_leggi(const string &i_nome, rp_archivio &o_arc, rp_cruscotto *i
 			const int		  v= (int)o_arc.versioni.size() - 1; /// the version being read (0: none yet)
 			if (tipob == 'c')
 			{
+				if ((v > 0) && !rp_vinfo(o_arc.versioni.back(), v, inizio, info))
+					return "VFILE-info does not match version " + itos(v);
+				info.clear();
+				inizio= posizione;
 				if ((v > 0) && (datiqui != datifine))
 					return "version " + itos(v) + ": its d blocks are not the ones its h blocks say";
 				if (os.size() != 8)
@@ -297657,7 +302288,7 @@ static string rp_leggi(const string &i_nome, rp_archivio &o_arc, rp_cruscotto *i
 				}
 				if (num != (int64_t)o_arc.frammenti.size())
 					return "version " + itos(v + 1) + ": first fragment " + itos(num) + ", " + itos(o_arc.frammenti.size()) + " expected";
-				if (pos + salto > o_arc.dimensione)
+				if (salto > o_arc.dimensione - pos)
 					return "version " + itos(v + 1) + ": its data go beyond the end of the archive";
 				o_arc.versioni.push_back(rp_versione());
 				o_arc.versioni.back().data = data;
@@ -297669,6 +302300,10 @@ static string rp_leggi(const string &i_nome, rp_archivio &o_arc, rp_cruscotto *i
 			}
 			else if (v == 0)
 				return "the block " + n + " before the first c block";
+			else if (data != o_arc.versioni.back().data)
+				return "the date of " + n + " is not that of its version";
+			else if ((tipob == 'h') && (attesoi != 1))
+				return "a fragment table after the file index: " + n;
 			else if (tipob == 'h')
 			{
 				if ((os.size() < 28) || (os.size() % 24 != 4))
@@ -297706,6 +302341,7 @@ static string rp_leggi(const string &i_nome, rp_archivio &o_arc, rp_cruscotto *i
 				if (num != attesoi)
 					return "version " + itos(v) + ": index block " + itos(num) + ", " + itos(attesoi) + " expected";
 				++attesoi;
+				string		 storia; /// 66.8e: the pointer of the -lfast history, its pieces
 				rp_versione &ver= o_arc.versioni.back();
 				while (s < e)
 				{
@@ -297723,6 +302359,28 @@ static string rp_leggi(const string &i_nome, rp_archivio &o_arc, rp_cruscotto *i
 						/// not files: what this version said of itself (-lfast, VFILE-info), its comment
 						if (fl_ispointer(r.nome.c_str()) || (strncmp(r.nome.c_str(), "filelistpointer:", 16) == 0) || vinfo_isinfo(r.nome.c_str()))
 						{
+							if (vinfo_isinfo(r.nome.c_str()))
+							{
+								if (!info.empty())
+									return "duplicate VFILE-info in version " + itos(v);
+								info= r.nome.substr(sizeof(ZPAQINFO_TAG) - 1);
+							}
+							const size_t testa= sizeof(ZPAQFILELIST_TAG) - 1 + 7;
+							const size_t sc	  = r.nome.find("|sc=");
+							if (strncmp(r.nome.c_str(), "filelistpointer:", 16) == 0)
+								verificabile= false;
+							else if (fl_ispointer(r.nome.c_str()))
+							{
+								if ((r.nome != string(ZPAQFILELIST_TAG) + "stop") && (r.nome.size() > testa))
+									storia+= r.nome.substr(testa);
+							}
+							else if (sc != string::npos)
+							{
+								const string valore= r.nome.substr(sc + 4, r.nome.find('|', sc + 4) - (sc + 4));
+								const size_t pv	   = valore.rfind(';');
+								if (pv != string::npos)
+									seq_segnastoria(usato, o_arc.frammenti.size(), "|" + valore.substr(pv + 1));
+							}
 							++ver.scartati;
 							continue;
 						}
@@ -297755,13 +302413,26 @@ static string rp_leggi(const string &i_nome, rp_archivio &o_arc, rp_cruscotto *i
 						r.ptr[i]= btoi(s);
 						if ((r.ptr[i] == 0) || (r.ptr[i] >= o_arc.frammenti.size()))
 							return "version " + itos(v) + ": <<" + r.nome + ">> uses fragment " + itos(r.ptr[i]) + ", not declared before";
+						if (usato.size() < o_arc.frammenti.size())
+							usato.resize(o_arc.frammenti.size(), false);
+						usato[r.ptr[i]]= true;
 					}
 					ver.record.push_back(r);
 				}
+				if (storia != "")
+					seq_segnastoria(usato, o_arc.frammenti.size(), storia);
 			}
 		}
+		if ((!info.empty()) && !rp_vinfo(o_arc.versioni.back(), (int)o_arc.versioni.size() - 1, inizio, info))
+			return "VFILE-info does not match the last version";
 		if ((!o_arc.incompleta) && (o_arc.versioni.size() > 1) && (datiqui != datifine))
 			return "the last version: its d blocks are not the ones its h blocks say";
+		if (verificabile)
+		{
+			const string orfani= rp_orfani(o_arc, usato);
+			if (orfani != "")
+				return orfani;
+		}
 		if (io_cr != NULL)
 		{
 			io_cr->letto(o_arc.dimensione, (int)o_arc.versioni.size() - 1);
@@ -297775,6 +302446,496 @@ static string rp_leggi(const string &i_nome, rp_archivio &o_arc, rp_cruscotto *i
 	if (o_arc.versioni.size() < 2)
 		return "not one version in it";
 	return "";
+}
+
+/*
+	66.8e repack -force on a damaged archive: what is good of it, and only that. I decided: without -force the new archive
+	is made only if everything is perfect. With -force a file that cannot be proved good (a fragment lost or not of its
+	SHA-1, the hash or the CRC-32 stored not the ones of its data) is as deleted in that version: never an older one in its
+	place, never a doubt carried on. Everything lost is said, rc 2.
+	This is the index: rp_leggi stops at the first thing that does not check, here a block that cannot be read is skipped.
+	- an h block: its fragments are lost, and with them its d block. The d blocks have no list of their own: where they are
+	  is the sum of the sizes in the h blocks. So one h lost is found from both ends (the others stay good), of two or more
+	  the ones between are lost too
+	- an i block: its names are not known. Its files are missing, or as they were in the version before: it is said
+	- a c block: where its data end is not known. The next c is looked for, and taken only if from there to the end of the
+	  archive all reads well (a zpaq inside a zpaq has c blocks too, they are not ours)
+	All that is found this way is then decompressed and checked by its SHA-1 as anything else
+*/
+static bool rp_perso(const rp_archivio &i_arc, uint32_t i_f)
+{
+	return (i_f < i_arc.persi.size()) && i_arc.persi[i_f];
+}
+static void rp_perdi(rp_archivio &io_arc, uint32_t i_f)
+{
+	if (io_arc.persi.size() < io_arc.frammenti.size())
+		io_arc.persi.resize(io_arc.frammenti.size(), false);
+	io_arc.persi[i_f]= true;
+}
+/// fragments nobody knows, up to i_fino (not included): lost, in a block of their own that is never read
+static void rp_buco(rp_archivio &io_arc, uint32_t i_fino, int64_t i_dove)
+{
+	if (i_fino <= io_arc.frammenti.size())
+		return;
+	rp_blocco b;
+	b.offset  = i_dove;
+	b.bsize	  = 1;
+	b.primo	  = (uint32_t)io_arc.frammenti.size();
+	b.quanti  = i_fino - b.primo;
+	b.versione= (int)io_arc.versioni.size() - 1;
+	io_arc.blocchi.push_back(b);
+	rp_frammento f;
+	memset(f.sha1, 0, sizeof(f.sha1));
+	f.usize = 0;
+	f.blocco= (uint32_t)(io_arc.blocchi.size() - 1);
+	io_arc.frammenti.resize(i_fino, f);
+	for (uint32_t k= b.primo; k < i_fino; ++k)
+		rp_perdi(io_arc, k);
+}
+/// a block of the index at i_pos: "" if good. A d block: only its name
+static string rp_bloccoindice(InputArchive &io_in, int64_t i_pos, char &o_tipo, int64_t &o_data, int64_t &o_num, string &o_dati, int64_t &o_dopo)
+{
+	try
+	{
+		io_in.seek(i_pos, SEEK_SET);
+		libzpaq::Decompresser d;
+		d.setInput(&io_in);
+		if (!d.findBlock())
+			return "no block";
+		if ((d.saltati > 0) || (d.corto > 0))
+			return "bytes that are not a block";
+		StringWriter nome, commento;
+		if (!d.findFilename(&nome))
+			return "a block with no segment";
+		d.readComment(&commento);
+		const string &n	   = nome.s;
+		bool		  buono= (n.size() == 28) && (n.compare(0, 3, "jDC") == 0) && (n[17] != 0) && (strchr("cdhi", n[17]) != NULL);
+		for (size_t k= 3; buono && (k < 28); ++k)
+			if ((k != 17) && (!isdigit((unsigned char)n[k])))
+				buono= false;
+		if (!buono)
+			return "a block with a bad name";
+		int64_t usize= 0;
+		size_t	k	 = 0;
+		while ((k < commento.s.size()) && (k < 10) && isdigit((unsigned char)commento.s[k]))
+			usize= usize * 10 + (commento.s[k++] - '0');
+		if ((k == 0) || (usize > 0xffffffffLL) || (commento.s.compare(k, string::npos, " jDC\x01") != 0))
+			return "a block with a bad comment";
+		o_tipo= n[17];
+		o_data= rp_cifre(n, 3, 14);
+		o_num = rp_cifre(n, 18, 10);
+		if (o_tipo == 'd')
+			return "";
+		StringBuffer os;
+		os.setLimit((size_t)usize);
+		libzpaq::SHA1 sha1;
+		d.setOutput(&os);
+		d.setSHA1(&sha1);
+		d.decompress();
+		char fine[21]= {0};
+		d.readSegmentEnd(fine);
+		if ((int64_t)os.size() != usize)
+			return "a block not as big as it says";
+		if (fine[0] && memcmp(fine + 1, sha1.result(), 20))
+			return "a block with a bad SHA-1";
+		if (d.findFilename())
+			return "a block with a second segment";
+		o_dopo= io_in.tell() - d.buffered();
+		o_dati.assign((os.size() > 0) ? os.c_str() : "", os.size());
+	}
+	catch (std::exception &e)
+	{
+		return e.what();
+	}
+	return "";
+}
+/// the next tag of a block from i_da on (-1: none)
+static int64_t rp_prossimo(InputArchive &io_in, int64_t i_da, int64_t i_fine, rp_cruscotto &io_cr, int i_versioni)
+{
+	static const char tag[17]= "\x37\x6B\x53\x74\xA0\x31\x83\xD3\x8C\xB2\x28\xB0\xD3zPQ";
+	string			  buf;
+	vector<char>	  letto(1 << 20);
+	int64_t			  base= i_da; /// of buf
+	try
+	{
+		io_in.seek(i_da, SEEK_SET);
+		int64_t pos= i_da;
+		while (pos < i_fine)
+		{
+			const int n= io_in.read(&letto[0], (int)std::min((int64_t)letto.size(), i_fine - pos));
+			if (n <= 0)
+				return -1;
+			pos+= n;
+			buf.append(&letto[0], n);
+			const size_t p= buf.find(string(tag, 16));
+			if (p != string::npos)
+				return base + (int64_t)p;
+			if (buf.size() > 15)
+			{
+				base+= (int64_t)buf.size() - 15;
+				buf.erase(0, buf.size() - 15);
+			}
+			io_cr.letto(pos, i_versioni);
+		}
+	}
+	catch (std::exception &)
+	{
+	}
+	return -1;
+}
+/// the d blocks of a version, when its h blocks are all read: where they are. i_rotti: before which of them (from i_primo,
+/// its first block; the last: after all of them) an h block is lost
+static void rp_colloca(rp_archivio &io_arc, size_t i_primo, const std::set<size_t> &i_rotti, int64_t i_inizio, int64_t i_fine, vector<string> &io_danni)
+{
+	vector<size_t> veri; /// not the holes
+	for (size_t b= i_primo; b < io_arc.blocchi.size(); ++b)
+		if (io_arc.blocchi[b].offset < 0)
+			veri.push_back(b);
+	const size_t avanti	 = i_rotti.empty() ? veri.size() : *i_rotti.begin();
+	const size_t indietro= i_rotti.empty() ? veri.size() : *i_rotti.rbegin();
+	int64_t		 qui	 = i_inizio;
+	for (size_t k= 0; k < avanti; ++k)
+	{
+		io_arc.blocchi[veri[k]].offset= qui;
+		qui+= io_arc.blocchi[veri[k]].bsize;
+	}
+	int64_t la= i_fine;
+	for (size_t k= veri.size(); k > indietro; --k)
+	{
+		la-= io_arc.blocchi[veri[k - 1]].bsize;
+		io_arc.blocchi[veri[k - 1]].offset= la;
+	}
+	for (size_t k= 0; k < veri.size(); ++k)
+	{
+		rp_blocco &b= io_arc.blocchi[veri[k]];
+		if ((b.offset >= i_inizio) && (b.offset + (int64_t)b.bsize <= i_fine))
+			continue;
+		b.offset= i_inizio;
+		for (uint32_t f= b.primo; f < b.primo + b.quanti; ++f)
+			rp_perdi(io_arc, f);
+	}
+	if ((i_rotti.empty()) && (qui != i_fine))
+		io_danni.push_back("version " + itos((int64_t)io_arc.versioni.size() - 1) + ": its d blocks are not as big as its h blocks say");
+}
+/// the records of an i block: false if it does not read to its end (what came before is good)
+static bool rp_recordi(const string &i_dati, rp_archivio &io_arc)
+{
+	rp_versione &ver= io_arc.versioni.back();
+	const char	*s	= i_dati.data();
+	const char	*e	= s + i_dati.size();
+	while (s < e)
+	{
+		if (e - s < 9)
+			return false;
+		rp_record r;
+		r.data			= btol(s);
+		const char *zero= (const char *)memchr(s, 0, e - s);
+		if ((zero == NULL) || (zero - s > 65535))
+			return false;
+		r.nome.assign(s, zero - s);
+		s= zero + 1;
+		if (r.data == 0)
+		{
+			if (fl_ispointer(r.nome.c_str()) || (strncmp(r.nome.c_str(), "filelistpointer:", 16) == 0) || vinfo_isinfo(r.nome.c_str()))
+			{
+				++ver.scartati;
+				continue;
+			}
+			int	   numero= 0;
+			string testo;
+			if (vcomment_leggi(r.nome, numero, testo))
+			{
+				ver.commento= true;
+				ver.testo	= testo;
+				continue;
+			}
+			ver.record.push_back(r);
+			continue;
+		}
+		if (e - s < 4)
+			return false;
+		const uint32_t na= btoi(s);
+		if ((na > 65535) || ((int64_t)(e - s) < (int64_t)na))
+			return false;
+		r.attr.assign(s, na);
+		s+= na;
+		if (e - s < 4)
+			return false;
+		const uint32_t ni= btoi(s);
+		if ((int64_t)ni > (int64_t)(e - s) / 4)
+			return false;
+		r.ptr.resize(ni);
+		for (uint32_t i= 0; i < ni; ++i)
+		{
+			r.ptr[i]= btoi(s);
+			if (r.ptr[i] == 0)
+				return false;
+			if (r.ptr[i] >= io_arc.frammenti.size()) /// of an h block lost at the end of the version
+			{
+				if (r.ptr[i] - io_arc.frammenti.size() > 100000000)
+					return false;
+				rp_buco(io_arc, r.ptr[i] + 1, 0);
+			}
+		}
+		ver.record.push_back(r);
+	}
+	return true;
+}
+/// from i_pos (a c block, or what should be one) to the end of the archive. The versions, the fragments go on from io_arc
+static void rp_salvaindice(InputArchive &io_in, int64_t i_pos, rp_archivio &io_arc, vector<string> &io_danni, rp_cruscotto &io_cr)
+{
+	int64_t			 pos	  = i_pos;
+	bool			 aperta	  = false; /// a version being read
+	bool			 rotto	  = false; /// the block before this one was not good
+	bool			 indicivisti= false; /// an i block of it seen: no more h
+	int64_t			 datiinizio= 0;
+	int64_t			 datifine = 0;
+	size_t			 primob	  = 0;
+	size_t			 veri	  = 0; /// its h blocks read
+	int64_t			 attesoi  = 1;
+	std::set<size_t> rotti;
+	while (true)
+	{
+		io_cr.letto(pos, (int)io_arc.versioni.size() - 1);
+		char	tipo= 0;
+		int64_t data= 0, num= 0, dopo= 0;
+		string	dati;
+		string	errore= (pos < io_arc.dimensione) ? rp_bloccoindice(io_in, pos, tipo, data, num, dati, dopo) : string("");
+		const string dove= (aperta ? "version " + itos((int64_t)io_arc.versioni.size() - 1) + ", " : string("")) + "offset " + itos(pos);
+		if ((pos < io_arc.dimensione) && (errore != "")) /// not good: the next one
+		{
+			io_danni.push_back(dove + ": " + errore);
+			rotto			   = true;
+			const int64_t altro= rp_prossimo(io_in, pos + 1, io_arc.dimensione, io_cr, (int)io_arc.versioni.size() - 1);
+			pos				   = (altro < 0) ? io_arc.dimensione : altro;
+			continue;
+		}
+		const bool finito= (pos >= io_arc.dimensione);
+		if (finito || (tipo == 'c') || (tipo == 'd'))
+		{
+			if (aperta) /// the version before ends here
+			{
+				if (rotto && (!indicivisti))
+					rotti.insert(veri);
+				const bool sicura= (tipo == 'c') && (!finito);
+				/// the end of its fragments is known by the next c: one missing at the end is seen from it
+				if (sicura && (!indicivisti) && (num > (int64_t)io_arc.frammenti.size()))
+					rotti.insert(veri);
+				rp_colloca(io_arc, primob, rotti, datiinizio, datifine, io_danni);
+				if (rotto)
+					io_danni.push_back("version " + itos((int64_t)io_arc.versioni.size() - 1) + ": part of its index is lost: files of it can be missing, or be here as they were in the version before");
+			}
+			aperta= false;
+			if (finito)
+				return;
+			if (tipo == 'c')
+			{
+				const char	 *s	   = dati.data();
+				const int64_t salto= (dati.size() == 8) ? btol(s) : 0;
+				if ((dati.size() == 8) && (salto < 0))
+				{
+					io_arc.incompleta= true;
+					const int64_t altro= io_in.prossimaversione(pos);
+					if (altro > pos)
+					{
+						io_danni.push_back(dove + ": unfinished update, resuming at the next part");
+						pos= altro;
+						continue;
+					}
+					return;
+				}
+				if ((dati.size() == 8) && (salto <= io_arc.dimensione - dopo) && (num >= (int64_t)io_arc.frammenti.size()) && (num - (int64_t)io_arc.frammenti.size() < 100000000))
+				{
+					rp_buco(io_arc, (uint32_t)num, pos);
+					io_arc.versioni.push_back(rp_versione());
+					io_arc.versioni.back().data = data;
+					io_arc.versioni.back().primo= (uint32_t)num;
+					aperta						= true;
+					rotto						= false;
+					indicivisti					= false;
+					datiinizio					= dopo;
+					datifine					= io_in.finedati(dopo, salto, data, false);
+					primob						= io_arc.blocchi.size();
+					veri						= 0;
+					attesoi						= 1;
+					rotti.clear();
+					pos= datifine;
+					continue;
+				}
+				io_danni.push_back(dove + ((dati.size() == 8) && (salto > io_arc.dimensione - dopo) ? ": a version cut (the archive ends inside its data): lost" : ": a c block that does not fit: its version is lost"));
+			}
+			else
+				io_danni.push_back(dove + ": the c block of a version is lost, and the version with it");
+			/// the next c from which all is good to the end
+			int64_t altro= pos;
+			while ((altro= rp_prossimo(io_in, altro + 1, io_arc.dimensione, io_cr, (int)io_arc.versioni.size() - 1)) >= 0)
+			{
+				char	t= 0;
+				int64_t d= 0, q= 0, w= 0;
+				string	z;
+				if ((rp_bloccoindice(io_in, altro, t, d, q, z, w) != "") || (t != 'c') || (z.size() != 8) || (q < (int64_t)io_arc.frammenti.size()))
+					continue;
+				if ((io_arc.versioni.size() > 1) && (d <= io_arc.versioni.back().data))
+					continue;
+				rp_archivio	   prova= io_arc;
+				vector<string> danniprova;
+				rp_salvaindice(io_in, altro, prova, danniprova, io_cr);
+				if (danniprova.empty() && (prova.versioni.size() > io_arc.versioni.size()))
+				{
+					io_arc= prova;
+					return;
+				}
+			}
+			io_danni.push_back("no version after it can be read");
+			return;
+		}
+		pos= dopo;
+		if (!aperta)
+		{
+			io_danni.push_back(dove + ": an index block of no version");
+			continue;
+		}
+		if (tipo == 'h')
+		{
+			const int64_t quanti= ((int64_t)dati.size() - 4) / 24;
+			if ((dati.size() < 28) || (dati.size() % 24 != 4) || (num < (int64_t)io_arc.frammenti.size()) || (num - (int64_t)io_arc.frammenti.size() > 100000000) || indicivisti)
+			{
+				io_danni.push_back(dove + ": an h block that does not fit");
+				rotto= true;
+				continue;
+			}
+			if (rotto || (num > (int64_t)io_arc.frammenti.size()))
+				rotti.insert(veri);
+			rotto= false;
+			rp_buco(io_arc, (uint32_t)num, datiinizio);
+			const char *s= dati.data();
+			rp_blocco	b;
+			b.offset  = -1; /// rp_colloca
+			b.bsize	  = btoi(s);
+			b.primo	  = (uint32_t)num;
+			b.quanti  = (uint32_t)quanti;
+			b.versione= (int)io_arc.versioni.size() - 1;
+			io_arc.blocchi.push_back(b);
+			++veri;
+			for (int64_t i= 0; i < quanti; ++i)
+			{
+				rp_frammento f;
+				memcpy(f.sha1, s, 20);
+				s+= 20;
+				f.usize = btoi(s);
+				f.blocco= (uint32_t)(io_arc.blocchi.size() - 1);
+				io_arc.frammenti.push_back(f);
+				if (f.usize > 0x7fffffff)
+				{
+					io_arc.frammenti.back().usize= 0;
+					rp_perdi(io_arc, (uint32_t)(io_arc.frammenti.size() - 1));
+				}
+			}
+			continue;
+		}
+		/// i. The first one not number 1, or a block lost before it: maybe the last h too
+		if ((!indicivisti) && rotto)
+			rotti.insert(veri);
+		indicivisti= true;
+		if ((num != attesoi) || rotto)
+			io_danni.push_back("version " + itos((int64_t)io_arc.versioni.size() - 1) + ": part of its index is lost: files of it can be missing, or be here as they were in the version before");
+		rotto  = false;
+		attesoi= num + 1;
+		if (!rp_recordi(dati, io_arc))
+			io_danni.push_back(dove + ": an i block with records that cannot be read");
+	}
+}
+/// rp_leggi for a damaged archive: "" if there is something. o_danni: what is not good in the index
+static string rp_leggirotto(const string &i_nome, rp_archivio &o_arc, vector<string> &o_danni, rp_cruscotto &io_cr)
+{
+	string senzaversioni= "not one version in it";
+	o_arc				= rp_archivio();
+	o_arc.versioni.resize(1);
+	o_arc.frammenti.resize(1);
+	try
+	{
+		InputArchive in(i_nome.c_str());
+		in.rp_riallinea();
+		if (!in.isopen())
+			return "cannot open it";
+		o_arc.dimensione = in.totalsize();
+		const int64_t pos= in.tell();
+		char		  s[4]= {0};
+		/// 66.8f: its first bytes can be the damage: said only if no version is found
+		if ((in.read(s, 4) != 4) || (memcmp(s, "7kSt", 4) && (memcmp(s, "zPQ", 3) || (s[3] < 1))))
+			senzaversioni= (g_password != NULL) ? "wrong password, or not a zpaq archive" : "not a zpaq archive (encrypted? -key)";
+		rp_salvaindice(in, pos, o_arc, o_danni, io_cr);
+	}
+	catch (std::exception &e)
+	{
+		return string("error ") + e.what();
+	}
+	if (o_arc.versioni.size() < 2)
+		return senzaversioni;
+	return "";
+}
+
+/// a d block that does not check: as much of it as its fragments prove good (each one by its SHA-1). Its name, its
+/// comment, its end do not count
+struct rp_lettore : public libzpaq::Reader
+{
+	const char *p;
+	size_t		n;
+	size_t		qui;
+	rp_lettore(const char *i_p, size_t i_n) : p(i_p), n(i_n), qui(0)
+	{
+	}
+	int get()
+	{
+		return (qui < n) ? (unsigned char)p[qui++] : -1;
+	}
+	int read(char *o_buf, int i_n)
+	{
+		const size_t quanto= std::min((size_t)i_n, n - qui);
+		if (quanto > 0)
+			memcpy(o_buf, p + qui, quanto);
+		qui+= quanto;
+		return (int)quanto;
+	}
+};
+static void rp_quelchesipuo(const rp_archivio &i_arc, uint32_t i_blocco, StringBuffer &i_compresso, StringBuffer &o_dati, vector<bool> &o_buoni)
+{
+	const rp_blocco &b= i_arc.blocchi[i_blocco];
+	o_buoni.assign(b.quanti, false);
+	uint64_t attesi= 8 + 4 * (uint64_t)b.quanti;
+	for (uint32_t k= 0; k < b.quanti; ++k)
+		attesi+= i_arc.frammenti[b.primo + k].usize;
+	if ((attesi > 0xffffffffULL) || (i_compresso.size() == 0))
+		return;
+	try
+	{
+		o_dati.resize(0);
+		o_dati.setLimit((size_t)attesi);
+		rp_lettore			  in((const char *)i_compresso.data(), i_compresso.size());
+		libzpaq::Decompresser d;
+		d.setInput(&in);
+		if (d.findBlock() && d.findFilename())
+		{
+			d.readComment();
+			d.setOutput(&o_dati);
+			d.decompress();
+		}
+	}
+	catch (std::exception &) /// what came out before is looked at
+	{
+	}
+	uint64_t qui= 0;
+	for (uint32_t k= 0; k < b.quanti; ++k)
+	{
+		const rp_frammento &f= i_arc.frammenti[b.primo + k];
+		if (qui + f.usize > o_dati.size())
+			break;
+		libzpaq::SHA1 h;
+		if (f.usize > 0)
+			h.write(o_dati.c_str() + qui, f.usize);
+		o_buoni[k]= (memcmp(h.result(), f.sha1, 20) == 0);
+		qui+= f.usize;
+	}
 }
 
 /// the compressed bytes of a d block, from the archive
@@ -297801,7 +302962,7 @@ static string rp_prendi(InputArchive &io_in, const rp_blocco &i_b, StringBuffer 
 	block: its name, its comment, nothing before and after it, its size, the list at its end (the size of
 	every fragment, 0 or its first fragment, how many), the SHA-1 of every fragment. "" if good
 */
-static string rp_decomprimi(const rp_archivio &i_arc, uint32_t i_blocco, StringBuffer &io_compresso, StringBuffer &o_dati)
+static string rp_decomprimi(const rp_archivio &i_arc, uint32_t i_blocco, StringBuffer &io_compresso, StringBuffer &o_dati, bool i_contapassi= false)
 {
 	const rp_blocco &b	   = i_arc.blocchi[i_blocco];
 	const string	 dove  = "the d block of fragment " + itos(b.primo);
@@ -297815,6 +302976,7 @@ static string rp_decomprimi(const rp_archivio &i_arc, uint32_t i_blocco, StringB
 		o_dati.resize(0);
 		o_dati.setLimit((size_t)attesi);
 		libzpaq::Decompresser d;
+		d.contapassi= i_contapassi; /// 66.8g: a damaged program of the history looped for ever
 		d.setInput(&io_compresso);
 		if (!d.findBlock())
 			return dove + ": no block in it";
@@ -297825,7 +302987,7 @@ static string rp_decomprimi(const rp_archivio &i_arc, uint32_t i_blocco, StringB
 			return dove + ": no segment";
 		d.readComment(&commento);
 		const string &n= nome.s;
-		if ((n.size() != 28) || (n.compare(0, 3, "jDC") != 0) || (n[17] != 'd') || (n.compare(18, 10, itos(b.primo, 10)) != 0))
+		if ((n.size() != 28) || (n.compare(0, 3, "jDC") != 0) || (n[17] != 'd') || (n.compare(3, 14, itos(i_arc.versioni[b.versione].data, 14)) != 0) || (n.compare(18, 10, itos(b.primo, 10)) != 0))
 			return dove + ": its name is " + n;
 		if (commento.s != itos((int64_t)attesi) + " jDC\x01")
 			return dove + ": its comment does not say " + itos((int64_t)attesi) + " bytes";
@@ -297879,32 +303041,54 @@ struct rp_lavoro
 	StringBuffer	   dati;
 	string			   errore;
 	volatile int	   fatto; /// set by its thread at its end: only for the map (the results are read after join)
-	rp_lavoro() : arc(NULL), blocco(0), fatto(0)
+	bool			   tollera; /// 66.8e: a block not good is no error: danno says why, buoni which fragments are good
+	string			   danno;
+	vector<bool>	   buoni;
+	bool			   contapassi; /// 66.8g: not data of a file (the -lfast history): its program with a limit of steps, as t does
+	bool			   impronta;   /// 66.8g: the SHA-1 of the compressed bytes too (-quick): here, not in the main thread
+	char			   sha1[20];
+	rp_lavoro() : arc(NULL), blocco(0), fatto(0), tollera(false), contapassi(false), impronta(false)
 	{
+		memset(sha1, 0, sizeof(sha1));
 	}
 };
 static ThreadReturn rp_lavora(void *i_lavoro)
 {
 	rp_lavoro &l= *(rp_lavoro *)i_lavoro;
-	l.errore	= rp_decomprimi(*l.arc, l.blocco, l.compresso, l.dati);
-	l.fatto		= 1;
+	l.errore	= rp_decomprimi(*l.arc, l.blocco, l.compresso, l.dati, l.contapassi);
+	if (l.impronta && (l.errore == ""))
+	{
+		libzpaq::SHA1 sha;
+		sha.write(l.compresso.c_str(), (int64_t)l.compresso.size());
+		memcpy(l.sha1, sha.result(), 20);
+	}
+	if (l.tollera && (l.errore != "") && (l.errore.find("emory") == string::npos) && (l.errore.find("bad_alloc") == string::npos)) /// (no RAM is not a damage)
+	{
+		l.danno = l.errore;
+		l.errore= "";
+		rp_quelchesipuo(*l.arc, l.blocco, l.compresso, l.dati, l.buoni);
+	}
+	l.fatto= 1;
 	return 0;
 }
 /// up to i_quanti blocks: read one after the other, then decompressed and checked together (a thread each). On the
 /// map (io_cr, or NULL): reading, decompressing, then i_fatto (or an error)
-static string rp_partita(InputArchive &io_in, rp_lavoro *io_lavori, int i_quanti, rp_cruscotto *io_cr, int i_fatto)
+/// 66.8e: i_tollera (or a block known as not good, rp_archivio::parziali): see rp_lavoro
+static string rp_partita(InputArchive &io_in, rp_lavoro *io_lavori, int i_quanti, rp_cruscotto *io_cr, int i_fatto, bool i_tollera= false)
 {
 	for (int i= 0; i < i_quanti; ++i)
 	{
-		io_lavori[i].errore= "";
-		io_lavori[i].fatto = 0;
+		io_lavori[i].errore = "";
+		io_lavori[i].danno	= "";
+		io_lavori[i].tollera= i_tollera || (io_lavori[i].arc->parziali.count(io_lavori[i].blocco) != 0);
+		io_lavori[i].fatto	= 0;
 		if (io_cr != NULL)
 		{
 			io_cr->blocco(io_lavori[i].blocco, RP_LETTURA);
 			io_cr->aggiorna();
 		}
 		const string errore= rp_prendi(io_in, io_lavori[i].arc->blocchi[io_lavori[i].blocco], io_lavori[i].compresso);
-		if (errore != "")
+		if ((errore != "") && (!io_lavori[i].tollera)) /// (else what was read, decompressed as far as it goes)
 		{
 			if (io_cr != NULL)
 				io_cr->blocco(io_lavori[i].blocco, RP_ERRORE);
@@ -298337,7 +303521,7 @@ static string rp_controllo(const string &i_nome, const string &i_titolo, int64_t
 		if ((bb.bsize != k.bsize) || (bb.quanti != k.quanti) || (grezzo.size() != k.bsize) || memcmp(sha1.result(), k.sha1, 20))
 		{
 			io_cr.blocco((uint32_t)b, RP_ERRORE);
-			return "the d block of fragment " + itos(bb.primo) + " (copied as it was, -quick): not the bytes written";
+			return "the d block of fragment " + itos(bb.primo) + " (copied as it was): not the bytes written";
 		}
 		io_cr.blocco((uint32_t)b, RP_CONTROLLATO);
 		io_cr.copiato(bb.bsize);
@@ -298393,6 +303577,7 @@ static string rp_scrivi(OutputArchive *out, const rp_archivio &i_vecchio, const 
 		io_cr.compressore(comp);
 		comp->attendi(rp_attendi, &io_cr);
 		InputArchive	   in(i_sorgente.c_str());
+		in.rp_riallinea();
 		vector<uint32_t>   nuovo(i_vecchio.frammenti.size(), 0); /// old fragment => new (0: not written)
 		vector<uint32_t>   origine(1, 0);						 /// new fragment => old
 		rp_impacchettatore pacco(i_vecchio, origine, *comp, i_metodo, i_dimblocco, i_minframmento);
@@ -298419,7 +303604,11 @@ static string rp_scrivi(OutputArchive *out, const rp_archivio &i_vecchio, const 
 				errore= rp_prendi(in, bb, grezzo);
 				if (errore != "")
 					error(errore.c_str());
-				if (!rp_rinomina(grezzo, bb.primo, vv.data, (uint32_t)origine.size()))
+				libzpaq::SHA1 letto; /// read twice: the bytes copied are the ones checked
+				letto.write(grezzo.c_str(), (int64_t)grezzo.size());
+				if (memcmp(letto.result(), i_vecchio.verificati[b].sha1, 20))
+					error("a block of the source is not the one checked before (changed, or a read error)");
+				if (((!i_vecchio.verificati[b].mobile) && (bb.primo != origine.size())) || !rp_rinomina(grezzo, bb.primo, vv.data, (uint32_t)origine.size()))
 				{
 					blocchi.push_back(b); /// not the block expected: decompressed, checked, compressed again
 					io_cr.blocco(b, RP_DAFARE);
@@ -298464,17 +303653,19 @@ static string rp_scrivi(OutputArchive *out, const rp_archivio &i_vecchio, const 
 				for (int i= 0; i < quanti; ++i)
 				{
 					const rp_blocco &b		= i_vecchio.blocchi[io_lavori.p[i].blocco];
-					const char		*p		= io_lavori.p[i].dati.c_str();
+					size_t			 qui   = 0;
 					int				 ultimo= -1; /// the block of the new archive with its last fragment
 					for (uint32_t f= b.primo; f < b.primo + b.quanti; ++f)
 					{
 						if (i_primouso[f] == (uint32_t)j) /// the fragments its files are the first to use (the others: another version)
 						{
+							if ((io_lavori.p[i].danno != "") && (!io_lavori.p[i].buoni[f - b.primo])) /// 66.8e: it was good when checked
+								error(io_lavori.p[i].danno.c_str());
 							nuovo[f]= (uint32_t)origine.size();
-							pacco.aggiungi(p, f);
+							pacco.aggiungi(io_lavori.p[i].dati.c_str() + qui, f);
 							ultimo= prima + (int)pacco.inizi.size();
 						}
-						p+= i_vecchio.frammenti[f].usize;
+						qui+= i_vecchio.frammenti[f].usize;
 					}
 					io_cr.inscrittura(io_lavori.p[i].blocco, ultimo);
 				}
@@ -298638,9 +303829,954 @@ static void rp_anteprima(const rp_archivio &i_arc, const vector<int> &i_prese, c
 		if (v <= ultima)
 			myprintf("03800: V%08d %s  keep%s\n", v, dateToString(flagutc, i_arc.versioni[v].data).c_str(), i_perche[v].c_str());
 	}
-	myprintf("03801: -test: %s versions of %s would be kept%s%s%s: nothing written\n", migliaia(i_prese.size()), migliaia2(ultima), (i_conti != "") ? " (" : "", i_conti.c_str(), (i_conti != "") ? ")" : "");
+	myprintf("03801: -test: %s versions of %s would be kept%s%s%s: nothing written (the data are not read: a damage in them is not seen here)\n", migliaia(i_prese.size()), migliaia2(ultima), (i_conti != "") ? " (" : "", i_conti.c_str(), (i_conti != "") ? ")" : "");
 }
 
+/*
+	66.8d repack, the hash of the files changed (issue 393): a hasher (-blake3 -sha256 -xxhash...) = every file kept gets
+	that hash; -rehash = and the d blocks are copied as they are (as -quick), so only the index is new. The hash of a file
+	is in its attributes (the franz block of its i record): the d and h blocks know nothing of it.
+	A new hash must never be put on data that is not what the old one says: every fragment read is checked by its SHA-1,
+	and the old hash and the CRC-32 of the file are computed again with the new one. One that does not match: no output.
+	The binary types (B) are the ones written, -blake3 too: the text ones have no place for the creation date. WHIRLPOOL and
+	HIGHWAY have no binary type: the long block ('3'), and a block of -tar ('4', with owner, links...) stays one.
+	A hash wants the bytes of a file in their order, the blocks are anywhere: the files one after the other, by their first
+	fragment, as many blocks at a time as the threads, the ones already decompressed kept while there is room. The same
+	content (the same fragments) in more files or versions is computed once
+*/
+static const int RP_POSIX= 360; /// the posix part of a '4' block, at its end (FRANZOFFSETV3 = 190 + 360)
+
+/// the type that is written for a type: the binary one, where there is one
+static int rp_famiglia(int i_tipo)
+{
+	switch (i_tipo)
+	{
+	case FRANZO_XXHASH64:
+	case FRANZO_WINHASH64:
+		return FRANZO_XXHASH64B;
+	case FRANZO_SHA_1:
+		return FRANZO_SHA_1B;
+	case FRANZO_SHA_256:
+		return FRANZO_SHA_256B;
+	case FRANZO_XXH3:
+		return FRANZO_XXH3B;
+	case FRANZO_BLAKE3:
+		return FRANZO_BLAKE3B;
+	case FRANZO_SHA3:
+		return FRANZO_SHA3B;
+	case FRANZO_MD5:
+		return FRANZO_MD5B;
+	}
+	return i_tipo;
+}
+static bool rp_binario(int i_tipo)
+{
+	return (i_tipo >= FRANZO_XXHASH64B) && (i_tipo <= FRANZO_SHA_1B);
+}
+static bool rp_lungo(int i_tipo) /// no binary type
+{
+	return (i_tipo == FRANZO_WHIRLPOOL) || (i_tipo == FRANZO_HIGHWAY64) || (i_tipo == FRANZO_HIGHWAY128) || (i_tipo == FRANZO_HIGHWAY256);
+}
+static string rp_nometipo(int i_tipo)
+{
+	MAPPATIPOHASH::const_iterator p= g_mappatipohash.find(i_tipo);
+	return (p == g_mappatipohash.end()) ? string("none") : p->second.hashname;
+}
+/// what the attributes of a record say
+struct rp_firma
+{
+	int		tipo; /// FRANZO_..., -1 no hash
+	string	hash; /// "" none, or not a real one (zeros, !ERROR!)
+	string	crc;  /// "" none, or not a real one
+	int64_t creata;
+	bool	ordinato;
+	bool	aggiunto;
+	char	blocco[FRANZOFFSETV3 + 16]; /// the franz block, zeros after it
+	int		lungo;						/// how long it is (0: none, zpaq 7.15)
+};
+/// false: a block of a kind not known (a newer zpaqfranz?)
+static bool rp_firmadi(const rp_record &i_r, int64_t i_dimensione, rp_firma &o_f)
+{
+	o_f.tipo	= -1;
+	o_f.hash	= "";
+	o_f.crc		= "";
+	o_f.creata	= 0;
+	o_f.ordinato= false;
+	o_f.aggiunto= false;
+	o_f.lungo	= 0;
+	memset(o_f.blocco, 0, sizeof(o_f.blocco));
+	if (i_r.attr.size() <= 8)
+		return true;
+	const size_t lungo= i_r.attr.size() - 8;
+	if ((lungo < FRANZOFFSETV1) || (lungo > FRANZOFFSETV3))
+		return false;
+	o_f.lungo= (int)lungo;
+	memcpy(o_f.blocco, i_r.attr.data() + 8, lungo);
+	const char *b= o_f.blocco;
+	if ((b[0] == '3') || (b[0] == '4')) /// a type decode_franz_block does not know stops the program
+	{
+		MAPPATIPOHASH::const_iterator p= g_mappatipohash.find(b[1] - 'A');
+		if ((p == g_mappatipohash.end()) || (!p->second.flagiszpaq))
+			return false;
+		if (lungo < (size_t)(p->second.hashlen + 62)) /// all the fields, the posix part apart
+			return false;
+	}
+	string		 tipo;
+	int64_t		 letta	 = 0;
+	int			 versione= 0;
+	franz_posix *posix	 = NULL;
+	o_f.tipo= decode_franz_block(false, b, tipo, o_f.hash, o_f.crc, o_f.creata, letta, o_f.ordinato, versione, posix, o_f.aggiunto);
+	if ((o_f.tipo <= 0) && (b[0] != 0))
+		return false;
+	if (o_f.tipo <= 0)
+	{
+		o_f.tipo= -1;
+		o_f.hash= "";
+	}
+	if (!ishashusable(o_f.hash)) /// see hash_azzerato: no hash, not one that does not match
+		o_f.hash= "";
+	/// a -windate before 66.8e stored the hash of no data at all for every file: no hash. The CRC-32 is good, and is checked
+	if ((o_f.tipo == FRANZO_WINHASH64) && (i_dimensione > 0) && (o_f.hash == "EF46DB3751D8E999"))
+		o_f.hash= "";
+	if (!crc32_conservato(o_f.crc, i_dimensione == 0))
+		o_f.crc= "";
+	return true;
+}
+/// the attributes of i_r with another hash (and its CRC-32): all the rest as it was. Read again: "" if good
+static string rp_attributi(const rp_record &i_r, const rp_firma &i_f, int64_t i_dimensione, int i_tipo, const string &i_hash, uint32_t i_crc, string &o_attr)
+{
+	const int		   lungohash= (int)i_hash.size();
+	const rp_firma	  &f		= i_f;
+	const bool		   tar		= (f.blocco[0] == '4');
+	const bool		   vecchiolungo= tar || (f.blocco[0] == '3');
+	char			   n[FRANZOFFSETV3 + 16];
+	int				   lungo= FRANZOFFSETV1;
+	const int		   vecchiocoda= vecchiolungo ? (2 + g_mappatipohash.find(f.tipo)->second.hashlen + 2 + 10) : 0; /// after the CRC-32
+	const bool		   posix= tar && (f.lungo == FRANZOFFSETV3);
+	const int		   posixvecchio= vecchiocoda + 48;
+	const int		   posixnuovo  = 2 + lungohash + 2 + 10 + 48;
+	memset(n, 0, sizeof(n));
+	if (tar || rp_lungo(i_tipo)) /// as writefranzattr with -tar, or with -whirlpool -highway
+	{
+		if (posixnuovo + (posix ? RP_POSIX : 0) > FRANZOFFSETV3)
+			return "a block too long";
+		n[0]= tar ? '4' : '3';
+		n[1]= (char)(i_tipo + 'A');
+		memcpy(n + 2, i_hash.data(), lungohash);
+		int dove= 2 + lungohash + 2;
+		snprintf(n + dove, 9, "%08X", i_crc);
+		dove+= 10;
+		if (vecchiolungo) /// ordered, version, creation, access, the 24 bytes of franz_tar
+			memcpy(n + dove, f.blocco + vecchiocoda, 48);
+		else
+		{
+			inttoarray(f.ordinato ? 1 : 0, n + dove, 4);
+			inttoarray(1440408, n + dove + 4, 4);
+			inttoarray(f.creata, n + dove + 8, 8);
+		}
+		lungo= posixnuovo;
+		if (posix)
+		{
+			memcpy(n + posixnuovo, f.blocco + posixvecchio, RP_POSIX);
+			lungo= FRANZOFFSETV3;
+		}
+	}
+	else
+	{
+		if (!rp_binario(i_tipo))
+			return "a type of hash with no block";
+		if (rp_binario(f.tipo) && (!vecchiolungo)) /// the other bytes as they are
+			memcpy(n, f.blocco, FRANZOFFSETV1);
+		else
+		{
+			inttoarray(f.creata, n + 38, 8);
+			n[46]= f.ordinato ? 1 : 0;
+			n[49]= 1;
+		}
+		memset(n + 2, 0, 32);
+		n[0]= (char)(i_tipo / 10 + '0');
+		n[1]= (char)(i_tipo % 10 + '0');
+		hex2binary(i_hash, n + 2, lungohash / 2);
+		inttoarray(i_crc, n + 34, 4);
+	}
+	string base= i_r.attr.substr(0, 8); /// the attribute of zpaq, with its zeros
+	base.resize(8, '\0');
+	rp_record prova;
+	prova.attr= base + string(n, lungo);
+	rp_firma g;
+	if (!rp_firmadi(prova, i_dimensione, g))
+		return "the new block cannot be read";
+	char crc[16];
+	snprintf(crc, sizeof(crc), "%08X", i_crc);
+	if ((g.tipo != i_tipo) || (g.hash != i_hash) || ((g.crc != "") && (g.crc != crc)) || (g.creata != f.creata) || (g.ordinato != f.ordinato))
+		return "the new block does not say what was written";
+	if (posix && memcmp(g.blocco + posixnuovo, f.blocco + posixvecchio, RP_POSIX))
+		return "the new block has not the metadata of -tar";
+	o_attr= prova.attr;
+	return "";
+}
+
+/// a content (a list of fragments) and the records that have it
+struct rp_contenuto
+{
+	const vector<uint32_t> *ptr;
+	int64_t					dimensione;
+	vector<rp_record *>		record;
+	rp_contenuto() : ptr(NULL), dimensione(0)
+	{
+	}
+};
+struct rp_primaptr
+{
+	bool operator()(const vector<uint32_t> *i_a, const vector<uint32_t> *i_b) const
+	{
+		return *i_a < *i_b;
+	}
+};
+struct rp_perfile
+{
+	const vector<rp_contenuto> *c;
+	bool						operator()(size_t i_a, size_t i_b) const
+	{
+		const vector<uint32_t> &a = *(*c)[i_a].ptr;
+		const vector<uint32_t> &b = *(*c)[i_b].ptr;
+		const uint32_t			pa= a.empty() ? 0 : a[0];
+		const uint32_t			pb= b.empty() ? 0 : b[0];
+		return (pa != pb) ? (pa < pb) : (i_a < i_b);
+	}
+};
+/// a block decompressed, kept
+struct rp_tenuto
+{
+	StringBuffer dati;
+	int64_t		 giro; /// the last round that used it
+	rp_tenuto() : giro(0)
+	{
+	}
+};
+/// a hasher and the pieces of its file in this round
+struct rp_hasher
+{
+	franz_do_hash							   *hasher;
+	const vector<uint32_t>					   *ptr;
+	size_t										da;
+	size_t										a;
+	int64_t										bytes;
+};
+struct rp_hashlavoro
+{
+	const rp_archivio		  *arc;
+	const vector<rp_tenuto *> *tenuti;
+	const vector<uint32_t>	  *inizio; /// where a fragment starts in its block
+	vector<rp_hasher>		   cose;
+	int64_t					   bytes;
+	volatile int			   fatto;
+	rp_hashlavoro() : arc(NULL), tenuti(NULL), inizio(NULL), bytes(0), fatto(0)
+	{
+	}
+};
+static ThreadReturn rp_hasha(void *i_lavoro)
+{
+	rp_hashlavoro &l= *(rp_hashlavoro *)i_lavoro;
+	for (size_t k= 0; k < l.cose.size(); ++k)
+	{
+		const rp_hasher &h= l.cose[k];
+		for (size_t i= h.da; i < h.a; ++i)
+		{
+			const uint32_t		f= (*h.ptr)[i];
+			const rp_frammento &x= l.arc->frammenti[f];
+			if ((x.usize == 0) || rp_perso(*l.arc, f)) /// 66.8e: a file with one lost has no hash
+				continue;
+			char	*p	  = (char *)(*l.tenuti)[x.blocco]->dati.data() + (*l.inizio)[f];
+			uint32_t resto= x.usize;
+			while (resto > 0) /// (an int of bits for WHIRLPOOL)
+			{
+				const int quanto= (resto > (1 << 20)) ? (1 << 20) : (int)resto;
+				h.hasher->update(p, quanto);
+				p+= quanto;
+				resto-= quanto;
+			}
+		}
+	}
+	l.fatto= 1;
+	return 0;
+}
+static franz_do_hash *rp_nuovohasher(int i_tipo)
+{
+	franz_do_hash *h= new franz_do_hash(i_tipo);
+	h->init();
+	return h;
+}
+static string rp_finehasher(franz_do_hash *i_h)
+{
+	const string hash= i_h->finalize();
+	i_h->libera();
+	delete i_h;
+	return hash;
+}
+/// 66.8e: a record that cannot be proved good, and why
+struct rp_guasto
+{
+	rp_record *record;
+	string	   perche;
+};
+struct rp_hashconti
+{
+	int64_t file;		 /// records looked at
+	int64_t gia;		 /// with that hash already
+	int64_t portati;	 /// the same hash, written in the other way
+	int64_t ricalcolati; /// computed
+	int64_t senza;		 /// ...with no hash before (files with data)
+	int64_t bytes;		 /// hashed
+	size_t	blocchi;	 /// decompressed and checked, once at least
+	string	prima;		 /// how many files for each hash
+	rp_hashconti() : file(0), gia(0), portati(0), ricalcolati(0), senza(0), bytes(0), blocchi(0)
+	{
+	}
+};
+/// the files by the hash they have: "XXHASH64B 12, SHA-256 3, none 1" (the folders, the empty ones not in none)
+static string rp_contahash(const rp_archivio &i_arc, const vector<rp_record *> &i_record)
+{
+	std::map<string, int64_t> conti;
+	for (size_t k= 0; k < i_record.size(); ++k)
+	{
+		if (isdirectory(i_record[k]->nome))
+			continue;
+		int64_t dimensione= 0;
+		for (size_t i= 0; i < i_record[k]->ptr.size(); ++i)
+			dimensione+= i_arc.frammenti[i_record[k]->ptr[i]].usize;
+		rp_firma f;
+		if (!rp_firmadi(*i_record[k], dimensione, f))
+			++conti["unknown"];
+		else if (f.hash != "")
+			++conti[rp_nometipo(f.tipo)];
+		else if (dimensione > 0)
+			++conti[(f.crc != "") ? "CRC-32 only" : "none"];
+	}
+	string testo;
+	for (std::map<string, int64_t>::const_iterator p= conti.begin(); p != conti.end(); ++p)
+		testo+= ((testo == "") ? "" : ", ") + p->first + " " + migliaia(p->second);
+	return (testo == "") ? "no file" : testo;
+}
+/*
+	66.8g: the blocks no file of the versions taken asked for: the data of the versions thrown away, the -lfast history,
+	the state of -fastadd. Nothing of them goes into the new archive, but if one is damaged the archive is not perfect.
+	Each one decompressed once, with the SHA-1 of its fragments: not the hash of every file of every version (500 copies
+	of a virtual machine of 100 GB: 50 TB to hash, to keep the last one). o_altri: the ones not good (i_tollera, else an error)
+*/
+static string rp_altriblocchi(InputArchive &io_in, rp_archivio &io_arc, const vector<bool> &i_visti, bool i_tollera, rp_lavori &io_lavori, rp_cruscotto &io_cr, rp_hashconti &o_conti, vector<string> &o_altri)
+{
+	vector<bool> difile(io_arc.blocchi.size(), false); /// data of a file of any version
+	for (size_t v= 1; v < io_arc.versioni.size(); ++v)
+		for (size_t k= 0; k < io_arc.versioni[v].record.size(); ++k)
+		{
+			const vector<uint32_t> &ptr= io_arc.versioni[v].record[k].ptr;
+			for (size_t i= 0; i < ptr.size(); ++i)
+				if (!rp_perso(io_arc, ptr[i]))
+					difile[io_arc.frammenti[ptr[i]].blocco]= true;
+		}
+	vector<uint32_t> resto;
+	for (size_t b= 0; b < i_visti.size(); ++b)
+		if (!i_visti[b])
+		{
+			const rp_blocco &bb= io_arc.blocchi[b];
+			uint32_t		 k = 0;
+			while ((k < bb.quanti) && rp_perso(io_arc, bb.primo + k))
+				++k;
+			if (k < bb.quanti) /// (else the place of a table that is lost)
+				resto.push_back((uint32_t)b);
+		}
+	string errore;
+	size_t fatti= 0;
+	while (fatti < resto.size())
+	{
+		io_cr.righe("Checking the blocks not used by the versions taken: " + string(migliaia((int64_t)fatti)) + " of " + migliaia2((int64_t)resto.size()), "");
+		io_cr.aggiorna();
+		const int quanti= (int)std::min((size_t)io_lavori.quanti, resto.size() - fatti);
+		for (int k= 0; k < quanti; ++k)
+		{
+			io_lavori.p[k].arc		 = &io_arc;
+			io_lavori.p[k].blocco	 = resto[fatti + k];
+			io_lavori.p[k].contapassi= !difile[resto[fatti + k]];
+		}
+		errore= rp_partita(io_in, io_lavori.p, quanti, &io_cr, RP_DAFARE);
+		if ((errore != "") && i_tollera) /// one at a time: which ones. Their good fragments are of no use here
+			for (int k= 0; k < quanti; ++k)
+			{
+				io_lavori.p[0].blocco	 = resto[fatti + k];
+				io_lavori.p[0].contapassi= !difile[resto[fatti + k]];
+				errore					 = rp_partita(io_in, io_lavori.p, 1, &io_cr, RP_DAFARE);
+				if ((errore.find("emory") != string::npos) || (errore.find("bad_alloc") != string::npos)) /// (no RAM is not a damage)
+					break;
+				if (errore != "")
+					o_altri.push_back(errore + " (not used by the versions taken)");
+				errore= "";
+			}
+		if (errore != "")
+			break;
+		fatti+= quanti;
+		o_conti.blocchi+= quanti;
+	}
+	for (int k= 0; k < io_lavori.quanti; ++k)
+		io_lavori.p[k].contapassi= false;
+	return errore;
+}
+/*
+	The hash of every record of io_record becomes i_tipo (rp_famiglia of what was asked), in io_arc; 0: they stay as they
+	are, only the check. 66.8e: every file is read and checked, the ones with that hash already too (they were not: a
+	damage went into the new archive). o_guasti: the files whose old hash or CRC-32 is not the one of their data. i_tollera
+	(-force): the ones with fragments lost too, else a block not good is an error. "" if it went on to the end
+*/
+static string rp_rehash(const string &i_sorgente, rp_archivio &io_arc, const vector<rp_record *> &i_record, int i_tipo, bool i_tollera, rp_lavori &io_lavori, rp_cruscotto &io_cr, rp_hashconti &o_conti, vector<rp_guasto> &o_guasti, vector<string> &o_altri)
+{
+	const string			   titolo= (i_tipo == 0) ? string("Checking every file") : "Hash => " + rp_nometipo(i_tipo) + ", the old ones checked";
+	std::map<uint32_t, string> danni; /// 66.8e: the blocks not good
+	/// what is to compute: the records by content
+	std::map<const vector<uint32_t> *, size_t, rp_primaptr> dove;
+	vector<rp_contenuto>									contenuti;
+	int64_t													totale= 0;
+	for (size_t k= 0; k < i_record.size(); ++k)
+	{
+		if ((k & 1023) == 0)
+		{
+			io_cr.righe("The hash of the files: " + string(migliaia(k)) + " of " + migliaia2(i_record.size()), "");
+			io_cr.aggiorna();
+		}
+		rp_record &r		 = *i_record[k];
+		int64_t	   dimensione= 0;
+		for (size_t i= 0; i < r.ptr.size(); ++i)
+			dimensione+= io_arc.frammenti[r.ptr[i]].usize;
+		rp_firma f;
+		if ((!rp_firmadi(r, dimensione, f)) && (i_tipo != 0)) /// (0: they stay as they are, not known is not damaged)
+		{
+			if (!i_tollera)
+				return "<<" + r.nome + ">>: attributes of a kind not known (a newer zpaqfranz?)";
+			rp_guasto g;
+			g.record= &r;
+			g.perche= "attributes of a kind not known";
+			o_guasti.push_back(g);
+			continue;
+		}
+		++o_conti.file;
+		if ((f.hash == "") && (dimensione > 0) && (!isdirectory(r.nome)))
+			++o_conti.senza;
+		std::map<const vector<uint32_t> *, size_t, rp_primaptr>::const_iterator gia= dove.find(&r.ptr);
+		size_t																	quale;
+		if (gia == dove.end())
+		{
+			quale		= contenuti.size();
+			dove[&r.ptr]= quale;
+			contenuti.push_back(rp_contenuto());
+			contenuti.back().ptr	   = &r.ptr;
+			contenuti.back().dimensione= dimensione;
+			totale+= dimensione;
+		}
+		else
+			quale= gia->second;
+		contenuti[quale].record.push_back(&r);
+	}
+	dove.clear();
+	vector<size_t> ordine(contenuti.size());
+	for (size_t k= 0; k < ordine.size(); ++k)
+		ordine[k]= k;
+	rp_perfile perfile;
+	perfile.c= &contenuti;
+	std::sort(ordine.begin(), ordine.end(), perfile);
+
+	vector<uint32_t> inizio(io_arc.frammenti.size(), 0);
+	for (size_t b= 0; b < io_arc.blocchi.size(); ++b)
+	{
+		uint32_t		 qui= 0;
+		const rp_blocco &bb = io_arc.blocchi[b];
+		for (uint32_t f= bb.primo; f < bb.primo + bb.quanti; ++f)
+		{
+			inizio[f]= qui;
+			qui+= io_arc.frammenti[f].usize;
+		}
+	}
+	/// the RAM for the blocks kept: a quarter of the free one, 256 MB .. 4 GB (32 bit: 128 MB)
+	int64_t massimo= franz_ramlibera() / 4;
+	if (massimo < (256 << 20))
+		massimo= 256 << 20;
+	if (massimo > ((int64_t)4 << 30))
+		massimo= (int64_t)4 << 30;
+	if (sizeof(size_t) < 8)
+		massimo= 128 << 20;
+
+	vector<rp_tenuto *> tenuti(io_arc.blocchi.size(), (rp_tenuto *)NULL);
+	vector<bool>		visti(io_arc.blocchi.size(), false);
+	vector<bool>		chiesti(io_arc.blocchi.size(), false);
+	vector<uint32_t>	qui; /// the blocks kept
+	int64_t				tenutibytes= 0;
+	int64_t				fatti	   = 0;
+	int64_t				giro	   = 0;
+	const int64_t		partenza   = mtime();
+	string				errore;
+	/// the file going on
+	size_t													corrente= 0;
+	size_t													punto	= 0;
+	std::map<size_t, vector<std::pair<int, franz_do_hash *> > > aperti; /// content => its hashers (by type; FRANZO_CRC_32 always)
+	try
+	{
+		InputArchive in(i_sorgente.c_str());
+		in.rp_riallinea();
+		while (corrente < ordine.size())
+		{
+			++giro;
+			vector<uint32_t>  nuovi;
+			vector<rp_hasher> cose;
+			vector<size_t>	  finiti;
+			int64_t			  bytes= 0;
+			int64_t			  mole = 0; /// of the new blocks
+			bool			  pieno= false;
+			while ((!pieno) && (corrente < ordine.size()) && (finiti.size() < 20000) && (bytes < (512 << 20)))
+			{
+				const size_t						   c= ordine[corrente];
+				rp_contenuto						  &x= contenuti[c];
+				vector<std::pair<int, franz_do_hash *> > &h= aperti[c];
+				if (h.empty())
+				{
+					std::set<int> tipi;
+					if (i_tipo != 0)
+						tipi.insert(i_tipo);
+					tipi.insert(FRANZO_CRC_32);
+					for (size_t k= 0; k < x.record.size(); ++k)
+					{
+						rp_firma f;
+						if (rp_firmadi(*x.record[k], x.dimensione, f) && (f.hash != ""))
+							tipi.insert(rp_famiglia(f.tipo));
+					}
+					for (std::set<int>::const_iterator t= tipi.begin(); t != tipi.end(); ++t)
+						h.push_back(std::make_pair(*t, rp_nuovohasher(*t)));
+				}
+				const size_t			da = punto;
+				const int64_t			prima= bytes;
+				const vector<uint32_t> &ptr= *x.ptr;
+				for (; punto < ptr.size(); ++punto)
+				{
+					const rp_frammento &f= io_arc.frammenti[ptr[punto]];
+					if (rp_perso(io_arc, ptr[punto]))
+						continue;
+					if (bytes >= (512 << 20))
+						break;
+					if (tenuti[f.blocco] != NULL)
+						tenuti[f.blocco]->giro= giro;
+					else if (!chiesti[f.blocco])
+					{
+						if ((int)nuovi.size() >= io_lavori.quanti)
+						{
+							pieno= true;
+							break;
+						}
+						chiesti[f.blocco]= true;
+						nuovi.push_back(f.blocco);
+						const rp_blocco &bb= io_arc.blocchi[f.blocco];
+						mole+= inizio[bb.primo + bb.quanti - 1] + (int64_t)io_arc.frammenti[bb.primo + bb.quanti - 1].usize;
+					}
+					bytes+= f.usize;
+				}
+				if (bytes > prima)
+					for (size_t k= 0; k < h.size(); ++k)
+					{
+						rp_hasher y;
+						y.hasher= h[k].second;
+						y.ptr	= x.ptr;
+						y.da	= da;
+						y.a		= punto;
+						y.bytes = bytes - prima;
+						cose.push_back(y);
+					}
+				if (punto == ptr.size())
+				{
+					finiti.push_back(c);
+					++corrente;
+					punto= 0;
+				}
+				else
+					break;
+			}
+			/// room for the new blocks: the ones not used for longer go (never one of this round)
+			while ((tenutibytes + mole > massimo) && (!qui.empty()))
+			{
+				size_t vecchio= 0;
+				for (size_t k= 1; k < qui.size(); ++k)
+					if (tenuti[qui[k]]->giro < tenuti[qui[vecchio]]->giro)
+						vecchio= k;
+				rp_tenuto *t= tenuti[qui[vecchio]];
+				if (t->giro == giro)
+					break;
+				tenutibytes-= (int64_t)t->dati.size();
+				delete t;
+				tenuti[qui[vecchio]]= NULL;
+				qui[vecchio]		= qui.back();
+				qui.pop_back();
+			}
+			if (!nuovi.empty())
+			{
+				for (size_t k= 0; k < nuovi.size(); ++k)
+				{
+					io_lavori.p[k].arc	   = &io_arc;
+					io_lavori.p[k].blocco  = nuovi[k];
+					io_lavori.p[k].impronta= !io_arc.verificati.empty();
+				}
+				errore= rp_partita(in, io_lavori.p, (int)nuovi.size(), &io_cr, RP_DAFARE, i_tollera);
+				if (errore != "")
+					break;
+				for (size_t k= 0; k < nuovi.size(); ++k)
+				{
+					const uint32_t b= nuovi[k];
+					if (io_lavori.p[k].danno != "") /// 66.8e: its good fragments stay
+					{
+						danni[b]= io_lavori.p[k].danno;
+						io_arc.parziali.insert(b);
+						for (uint32_t f= 0; f < io_arc.blocchi[b].quanti; ++f)
+							if (!io_lavori.p[k].buoni[f])
+								rp_perdi(io_arc, io_arc.blocchi[b].primo + f);
+					}
+					else if (!io_arc.verificati.empty())
+					{
+						rp_archivio::rp_verificato &v	= io_arc.verificati[b];
+						StringBuffer			   &dati= io_lavori.p[k].dati;
+						const char				   *coda= dati.c_str() + dati.size() - 8;
+						memcpy(v.sha1, io_lavori.p[k].sha1, 20);
+						v.mobile= (btoi(coda) == 0);
+					}
+					tenuti[b]		= new rp_tenuto;
+					tenuti[b]->giro = giro;
+					tenuti[b]->dati.swap(io_lavori.p[k].dati);
+					tenutibytes+= (int64_t)tenuti[b]->dati.size();
+					qui.push_back(b);
+					chiesti[b]= false;
+					if (!visti[b])
+						++o_conti.blocchi;
+					visti[b]= true;
+				}
+			}
+			/// the hashers to the threads, each to the one with less to do
+			if (!cose.empty())
+			{
+				const int			  quanti= (int)std::min((size_t)io_lavori.quanti, cose.size());
+				vector<rp_hashlavoro> lavori((size_t)quanti);
+				for (size_t k= 0; k < cose.size(); ++k)
+				{
+					size_t meno= 0;
+					for (size_t t= 1; t < lavori.size(); ++t)
+						if (lavori[t].bytes < lavori[meno].bytes)
+							meno= t;
+					lavori[meno].cose.push_back(cose[k]);
+					lavori[meno].bytes+= cose[k].bytes;
+				}
+				for (size_t t= 0; t < lavori.size(); ++t)
+				{
+					lavori[t].arc	= &io_arc;
+					lavori[t].tenuti= &tenuti;
+					lavori[t].inizio= &inizio;
+				}
+				if (quanti == 1)
+					rp_hasha(&lavori[0]);
+				else
+				{
+					vector<ThreadID> tid((size_t)quanti);
+					for (int t= 0; t < quanti; ++t)
+						run(tid[t], rp_hasha, &lavori[t]);
+					while (true)
+					{
+						int finite= 0;
+						for (int t= 0; t < quanti; ++t)
+							if (lavori[t].fatto)
+								++finite;
+						if (finite == quanti)
+							break;
+						io_cr.aggiorna();
+						rp_pausa();
+					}
+					for (int t= 0; t < quanti; ++t)
+						join(tid[t]);
+				}
+			}
+			fatti+= bytes;
+			/// the files finished: the old hash and the CRC-32 checked, then the new one written
+			for (size_t k= 0; k < finiti.size(); ++k)
+			{
+				rp_contenuto							 &x= contenuti[finiti[k]];
+				vector<std::pair<int, franz_do_hash *> > &h= aperti[finiti[k]];
+				std::map<int, string>					  hash;
+				for (size_t i= 0; i < h.size(); ++i)
+				{
+					franz_do_hash *y= h[i].second;
+					h[i].second		= NULL;
+					hash[h[i].first]= stringtoupper(rp_finehasher(y));
+				}
+				aperti.erase(finiti[k]);
+				const string crc= hash[FRANZO_CRC_32];
+				string		 perso; /// 66.8e
+				for (size_t i= 0; (perso == "") && (i < x.ptr->size()); ++i)
+					if (rp_perso(io_arc, (*x.ptr)[i]))
+					{
+						const std::map<uint32_t, string>::const_iterator d= danni.find(io_arc.frammenti[(*x.ptr)[i]].blocco);
+						perso											 = (d == danni.end()) ? string("the index of its data is lost") : d->second;
+					}
+				for (size_t i= 0; i < x.record.size(); ++i)
+				{
+					rp_record &r= *x.record[i];
+					rp_firma   f;
+					if (!rp_firmadi(r, x.dimensione, f))
+					{
+						f.hash= "";
+						f.crc = "";
+					}
+					string guasto= perso;
+					if ((guasto == "") && (!isdirectory(r.nome)))
+					{
+						if ((f.hash != "") && (stringtoupper(f.hash) != hash[rp_famiglia(f.tipo)]))
+							guasto= rp_nometipo(f.tipo) + " stored " + stringtoupper(f.hash) + ", of its data " + hash[rp_famiglia(f.tipo)];
+						else if ((f.crc != "") && (stringtoupper(f.crc) != crc))
+							guasto= "CRC-32 stored " + stringtoupper(f.crc) + ", of its data " + crc;
+					}
+					if (guasto != "")
+					{
+						rp_guasto g;
+						g.record= &r;
+						g.perche= guasto;
+						o_guasti.push_back(g);
+						continue;
+					}
+					if (i_tipo == 0)
+						continue;
+					const bool stesso= (f.hash != "") && (rp_famiglia(f.tipo) == i_tipo);
+					if (stesso && (f.tipo == i_tipo) && ((f.crc != "") || isdirectory(r.nome)))
+					{
+						++o_conti.gia;
+						continue;
+					}
+					string attr;
+					errore= rp_attributi(r, f, x.dimensione, i_tipo, hash[i_tipo], (uint32_t)strtoul(crc.c_str(), NULL, 16), attr);
+					if (errore != "")
+					{
+						errore= "<<" + r.nome + ">>: " + errore;
+						break;
+					}
+					r.attr= attr;
+					if (stesso)
+						++o_conti.portati;
+					else
+						++o_conti.ricalcolati;
+				}
+				if (errore != "")
+					break;
+			}
+			if (errore != "")
+				break;
+			const double secondi= (mtime() - partenza) / 1000.0;
+			const double parte	= (totale > 0) ? (double)fatti / totale : 1;
+			char		 riga[200];
+			char		 eta[32]= "--:--:--";
+			if ((parte > 0.001) && (secondi > 0.5))
+			{
+				const int resto= (int)(secondi * (1 - parte) / parte);
+				snprintf(eta, sizeof(eta), "%02d:%02d:%02d", resto / 3600, (resto / 60) % 60, resto % 60);
+			}
+			snprintf(riga, sizeof(riga), "%5.1f%%  ETA %s  hashed %s/%s", 100.0 * parte, eta, tohuman(fatti), tohuman2(totale));
+			string riga2= riga;
+			if (secondi > 0.1)
+				riga2+= string("  ") + tohuman3((int64_t)(fatti / secondi)) + "/s";
+			io_cr.righe(titolo, riga2);
+			io_cr.aggiorna();
+		}
+		for (int k= 0; k < io_lavori.quanti; ++k)
+			io_lavori.p[k].impronta= false;
+		for (size_t k= 0; k < qui.size(); ++k) /// their RAM is for the others
+		{
+			delete tenuti[qui[k]];
+			tenuti[qui[k]]= NULL;
+		}
+		qui.clear();
+		if (errore == "")
+			errore= rp_altriblocchi(in, io_arc, visti, i_tollera, io_lavori, io_cr, o_conti, o_altri);
+	}
+	catch (std::exception &e)
+	{
+		errore= e.what();
+		if (errore == "")
+			errore= "error";
+	}
+	for (std::map<size_t, vector<std::pair<int, franz_do_hash *> > >::iterator p= aperti.begin(); p != aperti.end(); ++p)
+		for (size_t k= 0; k < p->second.size(); ++k)
+			if (p->second[k].second != NULL)
+			{
+				p->second[k].second->libera();
+				delete p->second[k].second;
+			}
+	for (size_t k= 0; k < tenuti.size(); ++k)
+		delete tenuti[k];
+	o_conti.bytes= fatti;
+	return errore;
+}
+
+/// 66.8g: the records in force in at least one of the versions taken (i_prese, ascending): the ones to check whole (hash
+/// and CRC-32), and to give the new hash. From the last version back: a record lasts up to the next one of its name
+static void rp_invigore(rp_archivio &io_arc, const vector<int> &i_prese, vector<rp_record *> &o_record)
+{
+	o_record.clear();
+	std::map<string, int> dopo; /// name => the version of its next record
+	for (int v= (int)io_arc.versioni.size() - 1; v >= 1; --v)
+		for (size_t k= io_arc.versioni[v].record.size(); k > 0; --k)
+		{
+			rp_record							 &r	   = io_arc.versioni[v].record[k - 1];
+			const std::map<string, int>::iterator p	   = dopo.find(r.nome);
+			const int							  fine = (p == dopo.end()) ? (int)io_arc.versioni.size() : p->second;
+			const vector<int>::const_iterator	  presa= std::lower_bound(i_prese.begin(), i_prese.end(), v);
+			if ((r.data != 0) && (presa != i_prese.end()) && (*presa < fine))
+				o_record.push_back(&r);
+			if (p == dopo.end())
+				dopo[r.nome]= v;
+			else
+				p->second= v;
+		}
+	std::reverse(o_record.begin(), o_record.end());
+}
+/*
+	What every version taken writes: the files changed since the version taken before it, the deletions. A fragment goes
+	into the first version taken whose files use it (o_primouso, 0: no file uses it, thrown away).
+	o_tenuti: the records written. Called after the check of all versions, with the new hashes and the losses known.
+*/
+static void rp_scegli(rp_archivio &io_arc, const vector<int> &i_prese, rp_cruscotto &io_cr, vector<vector<const rp_record *> > &o_scritti, vector<vector<const string *> > &o_tolti, vector<uint32_t> &o_primouso, int64_t &o_nscritti, int64_t &o_ntolti, vector<rp_record *> &o_tenuti)
+{
+	const int n		= (int)i_prese.size();
+	const int ultima= (int)io_arc.versioni.size() - 1;
+	o_scritti.clear();
+	o_scritti.resize(n + 1);
+	o_tolti.clear();
+	o_tolti.resize(n + 1);
+	o_primouso.assign(io_arc.frammenti.size(), 0);
+	o_nscritti= 0;
+	o_ntolti  = 0;
+	o_tenuti.clear();
+	std::map<string, const rp_record *> stato, scritto;
+	std::set<string>					toccati;
+	int									j= 1;
+	for (int v= 1; (v <= ultima) && (j <= n); ++v)
+	{
+		io_cr.righe("Choosing what to keep: version " + itos(v) + " of " + itos(ultima), "");
+		io_cr.aggiorna();
+		rp_applica(io_arc.versioni[v], stato, toccati);
+		if (v != i_prese[j - 1])
+			continue;
+		for (std::set<string>::const_iterator t= toccati.begin(); t != toccati.end(); ++t)
+		{
+			std::map<string, const rp_record *>::iterator a= stato.find(*t);
+			std::map<string, const rp_record *>::iterator b= scritto.find(*t);
+			if (a == stato.end())
+			{
+				if (b != scritto.end())
+				{
+					o_tolti[j].push_back(&b->second->nome);
+					scritto.erase(b);
+				}
+			}
+			else if ((b == scritto.end()) || (!rp_uguali(*a->second, io_arc, *b->second, io_arc)))
+			{
+				o_scritti[j].push_back(a->second);
+				o_tenuti.push_back(const_cast<rp_record *>(a->second));
+				scritto[*t]= a->second;
+				for (size_t i= 0; i < a->second->ptr.size(); ++i)
+					if (o_primouso[a->second->ptr[i]] == 0)
+						o_primouso[a->second->ptr[i]]= (uint32_t)j;
+			}
+		}
+		o_nscritti+= o_scritti[j].size();
+		o_ntolti+= o_tolti[j].size();
+		toccati.clear();
+		++j;
+	}
+}
+
+/// 66.8e: what is not good, when the map is over (the map goes on while it is found)
+static void rp_diglidanni(const vector<string> &i_indice, const vector<string> &i_file)
+{
+	for (size_t k= 0; k < i_indice.size(); ++k)
+		if (flagverbose || (k < 100))
+			myprintf("46496! Damaged: %s\n", i_indice[k].c_str());
+	if ((!flagverbose) && (i_indice.size() > 100))
+		myprintf("46497! ...and %s more (-verbose: all of them)\n", migliaia((int64_t)i_indice.size() - 100));
+	for (size_t k= 0; k < i_file.size(); ++k)
+		myprintf("46492! %Z\n", i_file[k].c_str());
+}
+/*
+	66.8f: the parts of a multipart, on the disk: InputArchive stops at the first one that is not there (or is a franzen file
+	not whole), in silence: what came after was not in the new archive, "all OK". An add never makes an empty part.
+	The last ones missing cannot be seen: it is an archive as it was before them. o_ultima: the last one there is
+	(looked for up to RP_BUCO numbers after a missing one)
+*/
+#define RP_BUCO 200
+static void rp_parti(const string &i_nome, unsigned &o_ultima, vector<string> &o_danni)
+{
+	o_ultima		   = 0;
+	const string parte0= subpart(i_nome, 0);
+	if (parte0 == i_nome) /// one file
+		return;
+	for (unsigned i= 1; i <= o_ultima + RP_BUCO; ++i)
+	{
+		const string parte= subpart(i_nome, i);
+		if ((i > 1) && (parte == parte0))
+			break;
+		if (exists(parte) || exists(franzenname(parte)))
+			o_ultima= i;
+	}
+	/// A longer gap must not turn a prefix into a successful repack.
+	string oltre= multipartoltre(i_nome, o_ultima);
+	if (oltre == "")
+		oltre= multipartoltre(franzenname(i_nome), o_ultima);
+	if (oltre != "")
+		o_danni.push_back("more parts beyond a long gap, starting at <<" + oltre + ">>");
+	for (unsigned i= 1; i <= o_ultima; ++i)
+	{
+		const string parte = subpart(i_nome, i);
+		const string fisico= pezzofisico(parte);
+		if (!exists(fisico))
+			o_danni.push_back("part " + itos(i) + " is missing: <<" + parte + ">>");
+		else
+		{
+			const int64_t quanti= dimensionepezzo(fisico);
+			if (quanti < 0)
+				o_danni.push_back("part " + itos(i) + " is not a whole franzen file: <<" + fisico + ">>");
+			else if (quanti == 0)
+				o_danni.push_back("part " + itos(i) + " is empty: <<" + fisico + ">>");
+		}
+	}
+}
+/// 66.8f: the first bytes are not zpaq (then it is AES, the password is asked), but there is a block of zpaq after them:
+/// the bytes are damaged. In something encrypted 13 bytes like these never are
+static bool rp_testarotta(const string &i_nome, unsigned i_ultima)
+{
+	static const char tag[14]= "\x37\x6B\x53\x74\xA0\x31\x83\xD3\x8C\xB2\x28\xB0\xD3";
+	const string	  primo	 = (i_ultima > 0) ? subpart(i_nome, 1) : i_nome;
+	if ((g_password != NULL) || (!exists(primo)) || exists(franzenname(primo)) || is_file_zpaq(primo))
+		return false;
+	vector<char> letto(1 << 20);
+	int64_t		 resto= 64 << 20;
+	for (unsigned i= 1; (i <= std::max(i_ultima, 1u)) && (resto > 0); ++i)
+	{
+		FP f= myfopen(((i_ultima > 0) ? subpart(i_nome, i) : i_nome).c_str(), RB);
+		if (f == FPNULL)
+			continue;
+		string buf;
+		bool   trovato= false;
+		int	   n	  = 0;
+		while ((!trovato) && (resto > 0) && ((n= (int)fread(&letto[0], 1, (int)letto.size(), f)) > 0))
+		{
+			resto-= n;
+			buf.append(&letto[0], n);
+			trovato= (buf.find(string(tag, 13)) != string::npos);
+			if (buf.size() > 12)
+				buf.erase(0, buf.size() - 12);
+		}
+		myfclose(&f);
+		if (trovato)
+			return true;
+	}
+	return false;
+}
 int Jidac::repackversions()
 {
 	const int64_t inizio= mtime();
@@ -298663,6 +304799,21 @@ int Jidac::repackversions()
 		return 2;
 	}
 	const string elenco= tutte ? string("all") : files[1];
+	/// 66.8d: the hash asked (0: none, they stay as they are). -rehash alone: the default of add. It was ignored, with
+	/// "all OK". -quick is a hasher too, for the parser: not here
+	int nuovohash= flagrehash ? FRANZO_XXHASH64B : 0;
+	for (MAPPATIPOHASH::const_iterator p= g_mappatipohash.begin(); p != g_mappatipohash.end(); ++p)
+		if ((p->first != ALGO_QUICK) && (p->second.switchflag != NULL) && (*(p->second.switchflag)))
+		{
+			if ((!p->second.flagiszpaq) || (p->first == FRANZO_NONE) || (p->first == FRANZO_CRC_32))
+			{
+				myprintf("46490! repack: %s is not a hash for the files of an archive (-xxhash -sha1 -sha256 -xxh3 -blake3 -sha3 -md5 -whirlpool -highway64 -highway128 -highway256)\n", p->second.switchname.c_str());
+				return 2;
+			}
+			nuovohash= rp_famiglia(p->first);
+		}
+	const bool copiare= flagquick || flagrehash; /// the blocks whole copied
+	const char *switchcopia= flagrehash ? "-rehash" : "-quick";
 	/// 65.16g: -test: what would be kept (and why), then nothing is written (-to not needed)
 	const bool anteprima= flagtest;
 	if ((tofiles.size() != 1) && (!(anteprima && tofiles.empty())))
@@ -298701,31 +304852,6 @@ int Jidac::repackversions()
 	}
 	const string temporaneo		  = anteprima ? string("") : destinazione + ".tmp";
 	const string temporaneofranzen= anteprima ? string("") : franzenname(temporaneo);
-	if (!anteprima) /// 65.25z1: a part of the source (pc??.zpaq => pc01.zpaq), or the source itself named as the .tmp
-	{
-		std::map<string, vector<string> > partisorgente;
-		k_partiarchivio(sorgente, partisorgente);
-		const string vietati[4]= {destinazione, franzenname(destinazione), temporaneo, temporaneofranzen};
-		for (int i= 0; i < 4; ++i)
-			if (exists(vietati[i]) && k_unaparte(vietati[i], partisorgente)) /// 65.25z4: it was k_dellarchivio
-			{
-				myprintf("46272! repack: <<%Z>> is (a part of) the source: refused\n", vietati[i].c_str());
-				return 2;
-			}
-	}
-	if ((!anteprima) && (exists(temporaneo) || exists(temporaneofranzen)))
-	{
-		if (!flagforce)
-		{
-			myprintf("03766! repack: <<%Z>> exists (a repack stopped before? -force deletes it)\n", exists(temporaneo) ? temporaneo.c_str() : temporaneofranzen.c_str());
-			return 2;
-		}
-		if ((exists(temporaneo) && (!delete_file(temporaneo.c_str()))) || (exists(temporaneofranzen) && (!delete_file(temporaneofranzen.c_str()))))
-		{
-			myprintf("03783! repack: cannot delete <<%Z>>\n", temporaneo.c_str());
-			return 2;
-		}
-	}
 
 	/// the method, as add makes it (the size of its blocks after the level)
 	string metodo= method;
@@ -298766,14 +304892,84 @@ int Jidac::repackversions()
 	/// opened once before the map: a password asked (no -key, no -franzen) is not asked over it. And what it is
 	int64_t		dimensionesorgente= 0;
 	ArchiveType tipo			  = ARCHIVE_ZPAQ_PLAIN;
+	/// 66.8f: its parts, all there and whole
+	vector<string> danniindice; /// 66.8e: -force, what is not good in the index (66.8f: in the parts too)
+	unsigned	   ultimaparte= 0;
+	rp_parti(sorgente, ultimaparte, danniindice);
+	if ((!danniindice.empty()) && (!flagforce))
+	{
+		rp_diglidanni(danniindice, vector<string>());
+		myprintf("46502! repack: <<%Z>> has not all its parts: nothing written (-force: a new archive with only what is good)\n", sorgente.c_str());
+		return 2;
+	}
+	if (!anteprima) /// 65.25z1: a part of the source (pc??.zpaq => pc01.zpaq), or the source itself named as the .tmp
+	{
+		std::map<string, vector<string> > partisorgente;
+		if ((ultimaparte == 0) || danniindice.empty())
+			k_partiarchivio(sorgente, partisorgente);
+		else
+			for (unsigned p= 1; p <= ultimaparte; ++p)
+			{
+				const string nome= subpart(sorgente, p);
+				partisorgente[stringtolower(nome)].push_back(nome);
+				partisorgente[stringtolower(franzenname(nome))].push_back(franzenname(nome));
+			}
+		const string vietati[4]= {destinazione, franzenname(destinazione), temporaneo, temporaneofranzen};
+		for (int i= 0; i < 4; ++i)
+			if ((!danniindice.empty() && partisorgente.count(stringtolower(vietati[i]))) || (exists(vietati[i]) && k_unaparte(vietati[i], partisorgente))) /// 65.25z4: it was k_dellarchivio
+			{
+				myprintf("46272! repack: <<%Z>> is (a part of) the source: refused\n", vietati[i].c_str());
+				return 2;
+			}
+	}
+	/// 66.8g: what cannot be written is said now, not after the check of the whole source (hours, on a big one)
+	if (!anteprima)
+	{
+		if (exists(temporaneo) || exists(temporaneofranzen))
+		{
+			if (!flagforce)
+			{
+				myprintf("03766! repack: <<%Z>> exists (a repack stopped before? -force deletes it)\n", exists(temporaneo) ? temporaneo.c_str() : temporaneofranzen.c_str());
+				return 2;
+			}
+		}
+		else
+		{
+			FP saggio= myfopen(temporaneo.c_str(), WB);
+			if (saggio == FPNULL)
+			{
+				myprintf("03776! repack: cannot write <<%Z>>: nothing written\n", temporaneo.c_str());
+				return 2;
+			}
+			myfclose(&saggio);
+			delete_file(temporaneo.c_str());
+		}
+	}
+	if (flagforce)
+	{
+		g_rp_salvanome = sorgente;
+		g_rp_salvaparti= ultimaparte;
+		g_rp_salvatesta= rp_testarotta(sorgente, ultimaparte);
+	}
+#ifndef NOFRANZEN
+	const int64_t recuperatiprima= g_franzen_recuperati;
+	const int64_t lettirottiprima= g_franzen_lettirotti;
+#endif
 	try
 	{
 		InputArchive prova(sorgente.c_str());
 		dimensionesorgente= prova.totalsize();
 		tipo			  = prova.get_archivetype();
+		if (danniindice.empty())
+			for (unsigned i= 0; i < prova.quanteparti(); ++i)
+				if (prova.dimparte(i) <= 0)
+					danniindice.push_back("empty or unreadable part " + itos(i + 1));
+		if (danniindice.empty() && (prova.quanteparti() < ultimaparte))
+			danniindice.push_back("the reader could open only " + itos(prova.quanteparti()) + " of " + itos(ultimaparte) + " parts");
 	}
 	catch (std::exception &e)
 	{
+		rp_diglidanni(danniindice, vector<string>()); /// 66.8f: the first part can be the one that is missing
 		myprintf("03770! <<%Z>>: %s\n", sorgente.c_str(), e.what());
 		return 2;
 	}
@@ -298831,44 +305027,51 @@ int Jidac::repackversions()
 		cambi+= (fuori.franzen != dentro.franzen) ? ", Franzen: another password" : ", Franzen: the same password";
 	myprintf("03787: Encryption %s -> %s%s\n", dentro.nome().c_str(), fuori.nome().c_str(), cambi.c_str());
 
-	/// the output made before the map (Franzen says what it creates) with its encryption. Then the keys of the source
-	/// again, for the whole reading (InputArchive opens the franzen file of a part when it reads it: with g_franzen)
-	OutputArchive *out= NULL;
-	rp_guardia	   guardia(temporaneo); /// 65.16g: from here a control-C deletes it
-#ifndef NOFRANZEN
-	const int64_t rottiprima= g_franzen_scrittirotti;
-#endif
-	if (!anteprima) /// 65.16g: -test writes nothing
-		try
-		{
-			fuori.usa();
-#ifndef NOFRANZEN
-			g_franzen_zpaq_nowrite= franzenfuori; /// its .franzen only: never a .zpaq beside it
-#endif
-			char sale[32]= {0};
-			if (fuori.aes)
-				salezpaq(sale); /// zeros with -debug4
-			out	   = new OutputArchive(temporaneo, temporaneo.c_str(), fuori.aes ? fuori.chiave : NULL, sale, 0);
-			g_rp_fp= out->getthefp();
-		}
-		catch (std::exception &e)
-		{
-			myprintf("03776! repack: %s: nothing written\n", e.what());
-			dentro.usa();
-			rp_butta(out, temporaneo);
-			return 2;
-		}
 	dentro.usa();
 
 	rp_archivio	 vecchio;
 	rp_cruscotto cruscotto;
 	cruscotto.inizia("repack " + sorgente + " (" + tohuman(dimensionesorgente) + ") -> " + (anteprima ? string("-test") : finale) + "  -m" + metodo + " -t" + itos(threads) + "  " + dentro.nome() + " -> " + fuori.nome() + "  versions " + elenco, &vecchio, dimensionesorgente, false);
-	string errore= rp_leggi(sorgente, vecchio, &cruscotto);
+	string		   errore= rp_leggi(sorgente, vecchio, &cruscotto);
+#ifndef NOFRANZEN
+	/// 66.8f: a franzen file read up to an older footer (41750): what came after is lost, it was "all OK"
+	if ((errore == "") && (g_franzen_recuperati > recuperatiprima))
+	{
+		const string testo= "a franzen file has no valid end: only what was there up to an update before can be read";
+		if (flagforce)
+			danniindice.push_back(testo);
+		else if (!anteprima)
+			errore= testo + ": nothing written (-force: a new archive with it)";
+	}
+#endif
+	if ((errore == "") && flagforce && vecchio.incompleta && (ultimaparte > 1))
+		errore= "unfinished multipart transaction"; /// try to read later independent updates
+	if ((errore != "") && flagforce && (errore.find("emory") == string::npos) && (errore.find("bad_alloc") == string::npos))
+	{
+		const string prima= errore;
+		errore			  = rp_leggirotto(sorgente, vecchio, danniindice, cruscotto);
+		if (errore == "")
+		{
+			if (danniindice.empty())
+				danniindice.push_back(prima);
+#ifndef NOFRANZEN
+			if (g_franzen_recuperati > recuperatiprima)
+				danniindice.push_back("a franzen file has no valid end: only what was there up to an update before can be read");
+#endif
+		}
+	}
+	/// 66.8e: a transaction not finished at the end is not a perfect archive
+	if ((errore == "") && vecchio.incompleta && !anteprima)
+	{
+		if (flagforce)
+			danniindice.push_back("unfinished transaction at the end of the source");
+		else
+			errore= "it ends with a transaction not finished (an add stopped): nothing written (trim takes it away, -force ignores it)";
+	}
 	if (errore != "")
 	{
 		cruscotto.finale();
 		myprintf("03770! <<%Z>>: %s\n", sorgente.c_str(), errore.c_str());
-		rp_butta(out, temporaneo);
 		return 2;
 	}
 	const int	ultima= (int)vecchio.versioni.size() - 1;
@@ -298885,59 +305088,101 @@ int Jidac::repackversions()
 	{
 		cruscotto.finale();
 		myprintf("03772! versions %s: %s (the archive has %d)\n", elenco.c_str(), errore.c_str(), ultima);
-		rp_butta(out, temporaneo);
 		return 2;
 	}
 	const int n= (int)prese.size();
 
-	/// what every version taken writes: the files changed since the version taken before it, the deletions.
-	/// A fragment goes into the first version taken whose files use it (0: no file uses it, thrown away)
-	vector<vector<const rp_record *> > scritti(n + 1);
-	vector<vector<const string *> >	   tolti(n + 1);
-	vector<uint32_t>				   primouso(vecchio.frammenti.size(), 0);
-	int64_t							   nscritti= 0;
-	int64_t							   ntolti  = 0;
+	vector<vector<const rp_record *> >				 scritti;
+	vector<vector<const string *> >					 tolti;
+	vector<uint32_t>								 primouso;
+	int64_t											 nscritti= 0;
+	int64_t											 ntolti	 = 0;
+	vector<rp_record *>								 tenuti;
+	string hashprima;
+	rp_lavori	   lavori(threads);
+	rp_hashconti   hashconti;
+	int64_t		   persi= 0; /// 66.8e: files not in the new archive because not good
+	vector<string> dannifile;
+	/*
+		Before anything is written the whole source is checked: every file in the versions taken (its fragments, its hash, its
+		CRC-32: also the ones equal to another, they can be in other blocks), and every block of the others
+	*/
+	if (!anteprima)
 	{
-		std::map<string, const rp_record *> stato, scritto;
-		std::set<string>					 toccati;
-		int									 j= 1;
-		for (int v= 1; (v <= ultima) && (j <= n); ++v)
+		vector<rp_record *> invigore;
+		vector<string>		altri;
+		rp_invigore(vecchio, prese, invigore);
+		if (nuovohash != 0)
+			hashprima= rp_contahash(vecchio, invigore);
+		if (copiare)
+			vecchio.verificati.resize(vecchio.blocchi.size());
+		vector<rp_guasto> guasti;
+		errore= rp_rehash(sorgente, vecchio, invigore, nuovohash, flagforce, lavori, cruscotto, hashconti, guasti, altri);
+		danniindice.insert(danniindice.end(), altri.begin(), altri.end());
+#ifndef NOFRANZEN
+		if (g_franzen_lettirotti != lettirottiprima)
+			danniindice.push_back("Franzen read errors in the source");
+		if ((g_franzen_recuperati > recuperatiprima) && danniindice.empty())
+			danniindice.push_back("a Franzen file was read only up to an earlier update");
+#endif
+		if (!vecchio.parziali.empty())
+			danniindice.push_back(itos(vecchio.parziali.size()) + " damaged data block(s), only verified fragments kept");
+		if (!guasti.empty())
 		{
-			cruscotto.righe("Choosing what to keep: version " + itos(v) + " of " + itos(ultima), "");
-			cruscotto.aggiorna();
-			rp_applica(vecchio.versioni[v], stato, toccati);
-			if (v != prese[j - 1])
-				continue;
-			for (std::set<string>::const_iterator t= toccati.begin(); t != toccati.end(); ++t)
-			{
-				std::map<string, const rp_record *>::iterator a= stato.find(*t);
-				std::map<string, const rp_record *>::iterator b= scritto.find(*t);
-				if (a == stato.end())
+			std::map<const rp_record *, const string *> perche;
+			for (size_t k= 0; k < guasti.size(); ++k)
+				perche[guasti[k].record]= &guasti[k].perche;
+			for (int v= 1; v <= ultima; ++v)
+				for (size_t k= 0; k < vecchio.versioni[v].record.size(); ++k)
 				{
-					if (b != scritto.end())
-					{
-						tolti[j].push_back(&b->second->nome);
-						scritto.erase(b);
-					}
+					rp_record													 &r= vecchio.versioni[v].record[k];
+					std::map<const rp_record *, const string *>::const_iterator g= perche.find(&r);
+					if (g == perche.end())
+						continue;
+					++persi;
+					if (flagverbose || (persi <= 100))
+						dannifile.push_back("V" + itos(v, 8) + " <<" + r.nome + ">> " + *g->second);
+					r.data= 0; /// a deletion
+					r.attr= "";
+					r.ptr.clear();
 				}
-				else if ((b == scritto.end()) || (!rp_uguali(*a->second, vecchio, *b->second, vecchio)))
-				{
-					scritti[j].push_back(a->second);
-					scritto[*t]= a->second;
-					for (size_t i= 0; i < a->second->ptr.size(); ++i)
-						if (primouso[a->second->ptr[i]] == 0)
-							primouso[a->second->ptr[i]]= (uint32_t)j;
-				}
-			}
-			nscritti+= scritti[j].size();
-			ntolti+= tolti[j].size();
-			toccati.clear();
-			++j;
+			if ((!flagverbose) && (persi > 100))
+				dannifile.push_back("...and " + string(migliaia(persi - 100)) + " more (-verbose: all of them)");
+		}
+		if ((errore == "") && (persi > 0) && (!flagforce))
+			errore= string(migliaia(persi)) + " file(s) not good";
+		if ((errore == "") && !flagforce && !danniindice.empty())
+			errore= "damaged source";
+		if (errore != "")
+		{
+			cruscotto.finale();
+			rp_diglidanni(danniindice, dannifile);
+			myprintf("46493! repack: %s: nothing written%s\n", errore.c_str(), flagforce ? "" : " (-force: a new archive with only what is good)");
+			return 2;
+		}
+	}
+	rp_scegli(vecchio, prese, cruscotto, scritti, tolti, primouso, nscritti, ntolti, tenuti);
+	if (anteprima && (nuovohash != 0))
+		hashprima= rp_contahash(vecchio, tenuti);
+	const bool rovinato= (persi > 0) || (!danniindice.empty());
+	if (rovinato && (!anteprima))
+	{
+		string no;
+		if (tenuti.empty())
+			no= "not one good file in it";
+		else if (exists(destinazione) || exists(franzenname(destinazione))) /// a good archive is never lost for a part of another
+			no= "<<" + destinazione + ">> exists, and what is saved from a damaged archive never replaces one: another -to";
+		if (no != "")
+		{
+			cruscotto.finale();
+			rp_diglidanni(danniindice, dannifile);
+			myprintf("46498! repack: %s: nothing written\n", no.c_str());
+			return 2;
 		}
 	}
 	/*
-		A d block is read in every version taken that is the first to use one of its fragments (no version: never
-		read). Almost always one: more than one only for data that comes back after versions taken without it (a
+		A d block is read in every version taken that is the first to use one of its fragments (no version: already
+		checked, omitted here). Almost always one: more than one only for data that comes back after versions taken without it (a
 		file deleted, then the same again). Not the first version only: its fragments the later ones need would
 		be in it with no file of it using them (read_archive -until: 72414, a WARNING)
 	*/
@@ -298979,11 +305224,11 @@ int Jidac::repackversions()
 		std::sort(chi.begin(), chi.end());
 		chi.erase(std::unique(chi.begin(), chi.end()), chi.end());
 		/*
-			65.16g -quick: every fragment of it kept, all of them first in the same version: the block as it is, not
-			decompressed (its bytes, its method), its name made new (rp_rinomina). A block used in part is not: its
+			65.16g -quick: every fragment of it kept, all of them first in the same version: copy its compressed bytes after
+			verification, its name made new (rp_rinomina). A block used in part is not: its
 			fragments that no file uses would be in the new archive (72414, a WARNING): decompressed, compressed again
 		*/
-		if (flagquick && (chi.size() == 1))
+		if (copiare && (chi.size() == 1) && (vecchio.parziali.count((uint32_t)b) == 0)) /// 66.8e: one not good is never copied
 		{
 			bool tutti= true;
 			for (uint32_t f= bb.primo; tutti && (f < bb.primo + bb.quanti); ++f)
@@ -299021,22 +305266,69 @@ int Jidac::repackversions()
 		if (vecchio.incompleta)
 			myprintf("03771$ <<%Z>> ends with a transaction not finished: ignored, as every command does (trim takes it away)\n", sorgente.c_str());
 		myprintf("03773: Versions taken %s of %s: %s files written, %s deletions\n", migliaia(n), migliaia2(ultima), migliaia3(nscritti), migliaia4(ntolti));
-		myprintf("03774: Data kept %s (%s fragments) from %s of %s blocks (%s of %s compressed): the others are not read\n", tohuman(bytesvivi), migliaia(frammentivivi), migliaia2(bloccidaleggere), migliaia3(vecchio.blocchi.size()), tohuman2(compressi), tohuman3(compressitutti));
+		myprintf("03774: Data kept %s (%s fragments) from %s of %s blocks (%s of %s compressed)\n", tohuman(bytesvivi), migliaia(frammentivivi), migliaia2(bloccidaleggere), migliaia3(vecchio.blocchi.size()), tohuman2(compressi), tohuman3(compressitutti));
 		if (letture > bloccidaleggere)
 			myprintf("03784: %s block(s) read more than once (data used again after versions without it)\n", migliaia(letture - bloccidaleggere));
-		if (flagquick) /// 65.16g
-			myprintf("03803: -quick: %s block(s) (%s) taken as they are (every fragment kept: not decompressed), %s compressed again\n", migliaia(bloccicopiati), tohuman(bytescopiati), migliaia2(bloccidaleggere - bloccicopiati));
+		if (copiare) /// 65.16g
+			myprintf("03803: %s: %s block(s) (%s) taken as they are (every fragment kept: not compressed again), %s compressed again\n", switchcopia, migliaia(bloccicopiati), tohuman(bytescopiati), migliaia2(bloccidaleggere - bloccicopiati));
 	}
 	if (anteprima)
 	{
+		if (nuovohash != 0)
+			myprintf("46491: Hash of the files: %s => %s\n", hashprima.c_str(), rp_nometipo(nuovohash).c_str());
 		rp_anteprima(vecchio, prese, perche, contiregole);
-		return 0;
+		rp_diglidanni(danniindice, dannifile);
+		return danniindice.empty() ? 0 : 2;
 	}
+	/// The source has passed verification, or recovery has something to write.
+	if (exists(temporaneo) || exists(temporaneofranzen))
+	{
+		if ((!flagforce) || rovinato)
+		{
+			cruscotto.finale();
+			myprintf("03766! repack: <<%Z>> exists, and what is saved from a damaged archive never replaces anything: another -to\n", exists(temporaneo) ? temporaneo.c_str() : temporaneofranzen.c_str());
+			return 2;
+		}
+		if ((exists(temporaneo) && (!delete_file(temporaneo.c_str()))) || (exists(temporaneofranzen) && (!delete_file(temporaneofranzen.c_str()))))
+		{
+			cruscotto.finale();
+			myprintf("03783! repack: cannot delete <<%Z>>\n", temporaneo.c_str());
+			return 2;
+		}
+	}
+	rp_guardia guardia(temporaneo);
+	OutputArchive *out= NULL;
+#ifndef NOFRANZEN
+	const int64_t rottiprima= g_franzen_scrittirotti;
+	const int64_t lettirotti= g_franzen_lettirotti;
+	const int64_t recuperati= g_franzen_recuperati;
+#endif
+	cruscotto.pulisci();
+	try
+	{
+		fuori.usa();
+#ifndef NOFRANZEN
+		g_franzen_zpaq_nowrite= franzenfuori; /// its .franzen only: never a .zpaq beside it
+#endif
+		char sale[32]= {0};
+		if (fuori.aes)
+			salezpaq(sale); /// zeros with -debug4
+		out	   = new OutputArchive(temporaneo, temporaneo.c_str(), fuori.aes ? fuori.chiave : NULL, sale, 0);
+		g_rp_fp= out->getthefp();
+	}
+	catch (std::exception &e)
+	{
+		cruscotto.finale();
+		myprintf("03776! repack: %s: nothing written\n", e.what());
+		dentro.usa();
+		rp_butta(out, temporaneo);
+		return 2;
+	}
+	dentro.usa();
 	cruscotto.lavoro(dadecomprimere, bytesvivi - daticopiati); /// 65.16g -quick: the copies apart
 	cruscotto.copie(bytescopiati);
 	cruscotto.altri(compressi - bytescopiati);
 
-	rp_lavori		 lavori(threads);
 	vector<rp_conto> conti;
 	vector<rp_copia> copiati;
 	int64_t			 dimensione= 0;
@@ -299065,15 +305357,29 @@ int Jidac::repackversions()
 		if (vecchio.incompleta)
 			myprintf("03771$ <<%Z>> ends with a transaction not finished: ignored, as every command does (trim takes it away)\n", sorgente.c_str());
 		myprintf("03773: Versions taken %s of %s: %s files written, %s deletions\n", migliaia(n), migliaia2(ultima), migliaia3(nscritti), migliaia4(ntolti));
-		myprintf("03774: Data kept %s (%s fragments) from %s of %s blocks (%s of %s compressed): the others are not read\n", tohuman(bytesvivi), migliaia(frammentivivi), migliaia2(bloccidaleggere), migliaia3(vecchio.blocchi.size()), tohuman2(compressi), tohuman3(compressitutti));
+		myprintf("03774: Data kept %s (%s fragments) from %s of %s blocks (%s of %s compressed)\n", tohuman(bytesvivi), migliaia(frammentivivi), migliaia2(bloccidaleggere), migliaia3(vecchio.blocchi.size()), tohuman2(compressi), tohuman3(compressitutti));
 		if (letture > bloccidaleggere)
 			myprintf("03784: %s block(s) read more than once (data used again after versions without it)\n", migliaia(letture - bloccidaleggere));
-		if (flagquick) /// 65.16g
-			myprintf("03803: -quick: %s block(s) (%s) taken as they are (every fragment kept: not decompressed), %s compressed again\n", migliaia(bloccicopiati), tohuman(bytescopiati), migliaia2(bloccidaleggere - bloccicopiati));
+		if (copiare) /// 65.16g
+			myprintf("03803: %s: %s block(s) (%s) taken as they are (every fragment kept: not compressed again), %s compressed again\n", switchcopia, migliaia(bloccicopiati), tohuman(bytescopiati), migliaia2(bloccidaleggere - bloccicopiati));
+	}
+	if (nuovohash != 0) /// 66.8d
+	{
+		myprintf("46491: Hash of the files: %s => %s\n", hashprima.c_str(), rp_nometipo(nuovohash).c_str());
+		myprintf("46494: Computed for %s file(s) and folder(s) (%s read), written in the other way %s, already so %s: of all of them the old hash and the CRC-32 checked\n", migliaia(hashconti.ricalcolati), tohuman(hashconti.bytes), migliaia2(hashconti.portati), migliaia3(hashconti.gia));
+		if (hashconti.senza > 0)
+			myprintf("46495$ %s file(s) had no hash: the new one is of the data in the archive, nothing says it is the one of the original file\n", migliaia(hashconti.senza));
 	}
 	if (flagverbose)
 		for (size_t k= 0; k < conti.size(); ++k)
 			myprintf("03775: Version %08d (old %08d) %s files, %s deletions, %s blocks %s\n", (int)k + 1, conti[k].vecchia, migliaia(conti[k].scritti), migliaia2(conti[k].tolti), migliaia3(conti[k].blocchi), migliaia4(conti[k].bytes));
+	rp_diglidanni(danniindice, dannifile); /// 66.8e: after the map
+#ifndef NOFRANZEN
+	if ((errore == "") && (!rovinato) && ((g_franzen_lettirotti != lettirotti) || (g_franzen_recuperati != recuperati)))
+		errore= "Franzen source changed during writing";
+	const int64_t letticheck= g_franzen_lettirotti;
+	const int64_t recuperaticheck= g_franzen_recuperati;
+#endif
 	/// from here the new archive is read: with its keys (opened once before the map of the check: Franzen speaks)
 	fuori.usa();
 	if (errore == "")
@@ -299097,6 +305403,10 @@ int Jidac::repackversions()
 	}
 	myprintf("03777: Written %s (%s): now read again and checked\n", migliaia(dimensione), tohuman(dimensione));
 	errore= rp_controlla(temporaneo, "check " + finale + " (" + fuori.nome() + ", written as .tmp: read again from the disk)", dimensione, vecchio, prese, copiati, lavori);
+#ifndef NOFRANZEN
+	if ((errore == "") && ((g_franzen_lettirotti != letticheck) || (g_franzen_recuperati != recuperaticheck)))
+		errore= "Franzen read error or incomplete footer during writing or verification";
+#endif
 	if (errore != "")
 	{
 		myprintf("03778! repack: the new archive does not check: %s: deleted\n", errore.c_str());
@@ -299106,11 +305416,12 @@ int Jidac::repackversions()
 	/// 65.25z1: the old ones are put aside (they were deleted), and they come back if the rename does not go: no more
 	/// space, the new archive is complete already. And what was not there at the start is not touched without -force
 	franzdaparte davecchi;
-	if (exists(destinazione) || exists(franzenname(destinazione))) /// -force: both names (this one or the other)
+	const bool	 cera= exists(destinazione) || exists(franzenname(destinazione));
+	if (cera) /// -force: both names (this one or the other)
 	{
-		if (!flagforce)
+		if ((!flagforce) || rovinato)
 		{
-			myprintf("46273! repack: <<%Z>> was made in the meantime, and there is no -force. The new archive is <<%Z>>\n", destinazione.c_str(), filetemporaneo.c_str());
+			myprintf("46273! repack: <<%Z>> was made in the meantime, refusing to replace it. The new archive is <<%Z>>\n", destinazione.c_str(), filetemporaneo.c_str());
 			return 2;
 		}
 		const string vecchi[2]= {destinazione, franzenname(destinazione)};
@@ -299126,13 +305437,20 @@ int Jidac::repackversions()
 		myprintf("03780! repack: cannot rename <<%Z>> to <<%Z>>\n", filetemporaneo.c_str(), finale.c_str());
 		return 2;
 	}
-	if (flagforce) /// 65.25z1: now
+	if (cera) /// 65.25z1: now. 66.8e: only if it was there
 		myprintf("03782: -force: <<%Z>> replaced\n", destinazione.c_str());
 	davecchi.conferma();
 	const int64_t primadim= vecchio.dimensione;
+	if (rovinato) /// 66.8e: never "all OK"
+	{
+		myprintf("46500! <<%Z>> %s versions: ONLY WHAT IS GOOD of a damaged archive. Not in it: %s file(s) not good%s\n", finale.c_str(), migliaia(n), migliaia2(persi), danniindice.empty() ? "" : ", see damage report above");
+		myprintf("46501: What is in it was decompressed and checked. Keep the damaged one too\n");
+		return 2;
+	}
 	myprintf("03781: <<%Z>> %s versions, %s -> %s (%s%%) in %.3f s: all OK\n", finale.c_str(), migliaia(n), migliaia2(primadim), migliaia3(dimensione), (primadim > 0) ? myto_string(dimensione * 100 / primadim).c_str() : "0", (mtime() - inizio) / 1000.0);
-	if (!copiati.empty()) /// 65.16g: what "all OK" does not say
-		myprintf("03804: -quick: %s block(s) copied as they were: their bytes checked, not decompressed (t, p: all of them)\n", migliaia(copiati.size()));
+	/// 65.16g: what "all OK" does not say. 66.8d: the blocks were checked before the copy
+	if (!copiati.empty())
+		myprintf("03804: %s: %s block(s) copied as they were, all decompressed and checked before the copy; the bytes written checked too\n", switchcopia, migliaia(copiati.size()));
 	return 0;
 }
 
@@ -304020,7 +310338,7 @@ int eseguicomandossh(uint64_t i_expectedtime, std::string &comando, const std::s
 	ssh_options_set(session, SSH_OPTIONS_PORT, &port);
 	ssh_options_set(session, SSH_OPTIONS_USER, user.c_str());
 	ssh_options_set(session, SSH_OPTIONS_TIMEOUT, &timeout_secondi);
-#ifndef NOFRANZEN
+#ifndef NOWIREGUARD
 	if (!tunnel_perssh(session, ssh_options_set, host, port)) /// 66.7a: -wireguard
 	{
 		ssh_free(session);
@@ -304324,7 +310642,7 @@ bool audit_ssh(const string &i_host, int i_porta, string &io_password, const str
 	ssh_options_set(sessione, SSH_OPTIONS_PORT, &porta);
 	ssh_options_set(sessione, SSH_OPTIONS_USER, "root");
 	ssh_options_set(sessione, SSH_OPTIONS_TIMEOUT, &attesa);
-#ifndef NOFRANZEN
+#ifndef NOWIREGUARD
 	if (!tunnel_perssh(sessione, ssh_options_set, i_host, porta)) /// 66.7a: -wireguard
 	{
 		ssh_free(sessione);
@@ -305945,7 +312263,7 @@ int Jidac::cloud_controlli(bool i_multi, const string &i_indice)
 		myprintf("46454! cloud wants -host, -user, -remote and -password (or -ssh); a NAS or a Windows PC (SMB): -remote \\\\server\\share\\folder, -user and -password: see h cloud\n");
 		return 2;
 	}
-#ifndef NOFRANZEN
+#ifndef NOWIREGUARD
 	if (g_google && (g_wireguard != ""))
 	{
 		myprintf("46883! cloudgoogle does not go into a tunnel of WireGuard (-wireguard is for SFTP and SSH): nothing done\n");
@@ -309394,7 +315712,7 @@ static int gd_menu(gd_fonte &io, const vector<string> &i_a)
 /// work google: the backups of cloudgoogle (Google Drive)
 int Jidac::googlework()
 {
-#if defined(SFTP) && !defined(NOFRANZEN)
+#if defined(SFTP) && !defined(NOWIREGUARD)
 	if (g_wireguard != "") /// 66.7a
 	{
 		myprintf("46885! work google does not go into a tunnel of WireGuard (-wireguard is for SFTP and SSH): nothing done\n");
@@ -316008,7 +322326,10 @@ int Jidac::extractstdout(char i_dest_partition, const string &i_rawfilename, cha
 				int64_t attr= file_info.attr;
 				if ((file_info.attr & 0x1ff) == 'w' + 256)
 					attr= 0;
+				const int64_t chiusi= g_closenonscritti; /// 66.8s
 				close(filename.c_str(), file_info.date, attr, f);
+				if (g_closenonscritti > chiusi)
+					g_seq_noscritti++;
 			}
 			if (lasciato || nonaperto) /// 65.25m: nothing of it on the disk
 				seq_bytenonscritti+= file_info.expectedsize;
@@ -318189,6 +324510,11 @@ int Jidac::testparametriadd()
 	*/
 	if (archivio_cartella(archive)) /// 65.18f: "a z:\pippo\ *.cpp" made z:/pippo/.zpaq
 		return 2;
+	/// 66.8l: the second add of a -vss (-home, -append): see g_vssprima
+	if ((!g_vssdopo[0].empty()) && (files == g_vssdopo[0]))
+		files= g_vssprima[0];
+	if ((!g_vssdopo[1].empty()) && (tofiles == g_vssdopo[1]))
+		tofiles= g_vssprima[1];
 	/// 66.2j: x_????.zpaq.franzen (it is x_????.zpaq, see the parameters) without -franzen, and no part there yet: the
 	/// name says Franzen, the parts would be in clear. With the parts there the open asks the password, as always
 	if (g_nomefranzen && (g_franzen == "") && (strchr(archive.c_str(), '?') != NULL) && (!exists(subpart(archive, 1))) && (!exists(franzenname(subpart(archive, 1)))))
@@ -318279,6 +324605,7 @@ int Jidac::testparametriadd()
 		prefix of anything, and the files were stored with their original path, in silence.
 		Refuse, as x does (71386). Here: later -longpath and -vss put their own things in tofiles
 	*/
+	g_addto= !tofiles.empty();
 	if (tofiles.size() > 0)
 		for (unsigned int i= 0; i < files.size(); i++)
 		{
@@ -318294,13 +324621,6 @@ int Jidac::testparametriadd()
 				return 2;
 			}
 		}
-#ifdef _WIN32
-	if (flaglongpath && (tofiles.size() > 0))
-		if (!do_not_print_headers())
-			if (flagdebug)
-				myprintf("68130$ WARNING: -longpath turned off, incompatible with -to\n");
-#endif // corresponds to #ifdef (#ifdef _WIN32)
-
 	/*
 		65.11p: backup -chunk X. A run of backup makes as many parts as it takes, none bigger than X,
 		numbered after the ones that are there. They are written as .tmp and take their names at the
@@ -318478,6 +324798,14 @@ int Jidac::testparametriadd()
 			myprintf("01877! you need admin rights, quit\n");
 			return 2;
 		}
+		/// 66.8l: xc puts back C:/...: under another name there is no Windows to restore
+		if (!tofiles.empty())
+		{
+			color_yellow();
+			myprintf("46684$ ac -tar: -to <<%Z>> ignored (xc wants the names of the disk)\n", tofiles[0].c_str());
+			color_restore();
+			tofiles.clear();
+		}
 		if (flagnovss && flagvss && (!g_acpe))
 		{
 			flagvss= false;
@@ -318533,201 +324861,22 @@ int Jidac::testparametriadd()
 		myprintf("03855: -longpath ignored with -stdin (the name is a label, not a file on the disk)\n");
 	}
 
-	if (!flaglongpath)
-		if (tofiles.size() == 0)
-			for (unsigned int i= 0; i < files.size(); i++)
-				if (iswindowsunc(files[i]))
-					if (!isdirectory(files[i]))
-					{
-						myprintf("01886: UNC files[%03d] not a folder, check for share |%Z|\n", (int)i, files[i].c_str());
-						vector<string> pezzi;
-						explode(files[i], '/', pezzi);
-						if (flagdebug3)
-							for (unsigned int i= 0; i < pezzi.size(); i++)
-								myprintf("01887: %03d |%s|\n", (int)i, pezzi[i].c_str());
-						if (pezzi.size() == 4)
-							if (pezzi[0] == "")
-								if (pezzi[1] == "")
-								{
-									files[i]+= '/';
-									myprintf("01888: added / to UNC path %03d |%Z|\n", (int)i, files[i].c_str());
-								}
-					}
-#endif // corresponds to #ifdef (#ifdef _WIN32)
-
-#ifdef _WIN32
-	if (flaglongpath)
-		if (tofiles.size() == 0)
+	/// 66.8i: the snapshot has its own way for the long names (scandir, addfile). With -longpath too: "VSS need X:something", rc 2
+	if (flagvss && flaglongpath && (!flagimage))
+	{
+		flaglongpath= false;
+		myprintf("46681: -longpath not needed with -vss: the long names of the snapshot are read anyway\n");
+	}
+	if (!flagimage)
+	{
+		if (flaglongpath)
 		{
-			if (flagdebug3)
-				for (unsigned int i= 0; i < files.size(); i++)
-					myprintf("01889: Before paths %d %s\n", (int)i, files[i].c_str());
-
-			const vector<string> originali= files; /// 65.20v (B024): the names as written, for longpath_relativo()
-			for (unsigned int i= 0; i < files.size(); i++)
-				if ((!iswindowspath(files[i])) && (!iswindowsunc(files[i])))
-					files[i]= relativetolongpath(files[i]);
-			if (flagdebug3)
-				for (unsigned int i= 0; i < files.size(); i++)
-					myprintf("01891: After  paths %d %s\n", (int)i, files[i].c_str());
-			unsigned int howmanyshort= 0;
-			for (unsigned int i= 0; i < files.size(); i++)
-				if ((!islongpath(files[i])) && (!islonguncpath(files[i])))
-					howmanyshort++;
-			if (flagdebug2)
-				myprintf("01892: Howmanyshort %s files.size %s\n", migliaia(howmanyshort), migliaia2(files.size()));
-			if (howmanyshort == files.size())
-			{
-				myprintf("01893: INFO: getting Windows' long filenames\n");
-				if (flagdebug3)
-					for (unsigned int i= 0; i < files.size(); i++)
-						myprintf("01894: %03d From %s\n", (int)i, files[i].c_str());
-				for (unsigned int i= 0; i < files.size(); i++)
-				{
-					if (iswinroot(files[i]))
-					{
-						if (flagdebug3)
-							myprintf("01895: WINROOT  %s\n", files[i].c_str());
-						char letter= files[i].front();
-						char tempo[10];
-						snprintf(tempo, sizeof(tempo), "%c:/", letter);
-						string tobepushed= tempo;
-						if (flagdebug3)
-							myprintf("01896: pusho WINROOT on tofiles |%s|\n", tobepushed.c_str());
-						tofiles.push_back(tobepushed);
-						files[i]= "//?/" + files[i];
-					}
-					else if ((fileexists(files[i])) && (!direxists(files[i])))
-					{
-						string maybelong= win_getlong(files[i]);
-						if (maybelong == "")
-						{
-							myprintf("01897! sorry, cannot get -longpath for this file <<%Z>>\n", files[i].c_str());
-							myprintf("01898: -longpath is... for PATH, not FILE\n");
-							return 1;
-						}
-						string tobepushed= (files[i]);
-						if (longpath_relativo(originali[i]) != "") /// 65.20v (B024): relative stays relative
-							tobepushed= longpath_relativo(originali[i]);
-						tofiles.push_back(tobepushed);
-						if (flagdebug3)
-						{
-							myprintf("01899: short   |%s| to long |%s|\n", files[i].c_str(), maybelong.c_str());
-							myprintf("01900: tofiles |%s|\n", tobepushed.c_str());
-						}
-						files[i]= maybelong;
-					}
-					else
-					{
-						if (flagdebug3)
-							myprintf("01901: NO ROOT  %s\n", files[i].c_str());
-
-						/// some kludges for * *.*, folders etc
-						if (isdirectory(files[i].c_str()))
-						{
-							files[i].pop_back();
-							myprintf("01902: Trimmed last /  %Z\n", files[i].c_str());
-						}
-						string thefilename= extractfilename(files[i]);
-						if (flagdebug3)
-							myprintf("01903: Thefilename |%s|\n", thefilename.c_str());
-
-						if (thefilename == "*.*")
-							thefilename= "*";
-
-						if (thefilename == "*")
-						{
-							files[i]= extractfilepath(files[i]);
-							files[i].pop_back();
-							myprintf("01904: Trimmed /* %Z\n", files[i].c_str());
-						}
-						else
-						{
-							if (mypos("*", files[i]) != -1)
-							{
-								myprintf("01905: -longpath does not work with *, select A PATH!\n");
-								return 1;
-							}
-							if (mypos("?", files[i]) != -1)
-							{
-								myprintf("01906: -longpath does not work with ?, select A PATH!\n");
-								return 1;
-							}
-						}
-
-						/// very dirty trick to get the exact "caseness"
-						/// because some Windows does not like to mix
-						/// z:\NS, \\?\Z:\ns\ and z:\ns
-						if (flagdebug3)
-							myprintf("01907: scandir %s\n", files[i].c_str());
-						DTMap myedt;
-						scandir(false, myedt, files[i].c_str(), false);
-						if (myedt.size() > 0)
-						{
-							files[i]= extractfilepath(myedt.begin()->first);
-							if (flagdebug3)
-								myprintf("01908: files %s\n", files[i].c_str());
-						}
-						if (isalpha(files[i][0]))
-						{
-							string tobepushed= extractfilepath(files[i]);
-							/// 65.20v (B024): a relative folder stays relative in the archive (lunghi/...), as
-							/// without -longpath. Only when the scan gave the folder itself (files[i] ending with /)
-							const string relativo= longpath_relativo(originali[i]);
-							if ((relativo != "") && (tobepushed == files[i]))
-							{
-								tobepushed= relativo;
-								if (tobepushed[tobepushed.size() - 1] != '/')
-									tobepushed+= '/';
-							}
-							if (flagdebug3)
-								myprintf("01909: pusho on tofiles |%s|\n", tobepushed.c_str());
-							tofiles.push_back(tobepushed);
-							files[i]= "//?/" + files[i];
-							/// tofiles.push_back(files[i]);
-							/// files[i]="//?/"+files[i];
-						}
-						else
-						{
-							/// with UNC, you are on your own
-							/// (very limited support)
-							myprintf("01910$ WARNING: VERY LIMITED SUPPORT FOR UNC AND -LONGPATH\n");
-
-							/*
-							test for \\franzk\z to become \\franzk\z\
-							*/
-							if (!isdirectory(files[i]))
-							{
-								myprintf("01911: LONG UNC files[%03d] not a folder, check for share |%Z|\n", (int)i, files[i].c_str());
-								vector<string> pezzi;
-								explode(files[i], '/', pezzi);
-								if (flagdebug3)
-									for (unsigned int i= 0; i < pezzi.size(); i++)
-										myprintf("01912: %03d |%s|\n", (int)i, pezzi[i].c_str());
-								if (pezzi.size() == 4)
-									if (pezzi[0] == "")
-										if (pezzi[1] == "")
-										{
-											files[i]+= '/';
-											myprintf("01913: LONG UNC added / to path %03d |%Z|\n", (int)i, files[i].c_str());
-										}
-							}
-							tofiles.push_back(files[i]);
-							files[i]= "//?/UNC/" + tail(files[i], files[i].size() - 2);
-						}
-					}
-				}
-				if (flagdebug3)
-				{
-					printbar('-');
-					for (unsigned int i= 0; i < tofiles.size(); i++)
-					{
-						myprintf("01914: %03d From %Z\n", (int)i, files[i].c_str());
-						myprintf("01915: %03d To   %Z\n", (int)i, tofiles[i].c_str());
-					}
-				}
-			}
+			myprintf("01893: INFO: getting Windows' long filenames\n");
+			longpath_sorgenti(files, tofiles); /// 66.8i: one way, local and UNC
 		}
+		else
+			uncradici(files, tofiles);
+	}
 #endif // corresponds to #ifdef (#ifdef _WIN32)
 
 #ifdef _WIN32
@@ -318743,6 +324892,9 @@ int Jidac::testparametriadd()
 			myprintf("01917: cannot find fasttxt-ADS on %s\n", archive.c_str());
 	}
 #endif // corresponds to #ifdef (#ifdef _WIN32)
+	if (!flagimage)
+		fileincartella(files, tofiles); /// 66.8j
+	g_addto= g_addto && (!flagimage) && (!tofiles.empty());
 	/// 65.11q: -freeze, see congela() (for backup it was already done, before its .pid)
 	if (congela() == 2)
 		return 2;
@@ -321205,13 +327357,17 @@ int Jidac::gestiscidataset()
 		}
 		if (g_myvss.isvsslinked(g_franzsnap, &vssTarget))
 		{
-			color_yellow();
-			myprintf("72661$ VSS: the link <<%Z>> => %Z was left by a zpaqfranz that did not end (none is running): taken away\n", g_franzsnap.c_str(), vssTarget.c_str());
-			color_restore();
+			const bool mio= !g_vssdopo[0].empty(); /// 66.8l: -home, -append: of the add before, in this very run
+			if (!mio)
+			{
+				color_yellow();
+				myprintf("72661$ VSS: the link <<%Z>> => %Z was left by a zpaqfranz that did not end (none is running): taken away\n", g_franzsnap.c_str(), vssTarget.c_str());
+				color_restore();
+			}
 			if (!g_myvss.removevsslink(g_franzsnap))
 				return 2;
 			string ombra;
-			if (g_myvss.deletebydevice(vssTarget, ombra))
+			if (g_myvss.deletebydevice(vssTarget, ombra) && (!mio))
 				myprintf("72662: VSS: its shadow copy %s deleted\n", ombra.c_str());
 		}
 		char mydrive= 0; // only ONE letter, only ONE VSS snapshot
@@ -321286,7 +327442,7 @@ int Jidac::gestiscidataset()
 		if (flagverbose)
 			myprintf("01929: VSS SHADOW (g_vss_shadow) <<<%Z>>>\n", g_vss_shadow.c_str());
 
-		if (command == 'a')
+		if (command != 'q') /// 66.8l: backup (Z) too: it went the way of q, all of C: and not the folder given, as c:/franzsnap/...
 		{
 			int64_t liberavss= getfreespace(g_franzsnap.c_str());
 			if (liberavss == 0)
@@ -321297,10 +327453,24 @@ int Jidac::gestiscidataset()
 
 			if (flagdebug)
 				myprintf("01937: tofiles because not q\n");
-			tofiles.clear();
-			for (unsigned i= 0; i < files.size(); ++i)
+			/// 66.8l: -to is what it is without -vss, the name in the archive (in q it is the folder of the snapshot: see
+			/// windowsc). It was thrown away without a word. What has none: the name of the disk, never the one of the link
+			for (size_t i= 0; (i < files.size()) && (i < tofiles.size()); i++)
+			{
+				myprintf("46685: VSS: <<%Z>> is <<%Z>> in the archive (-to)\n", files[i].c_str(), tofiles[i].c_str());
+				const string to= stringtolower(tofiles[i]);
+				if ((to == g_franzsnap) || (to.compare(0, g_franzsnap.size() + 1, g_franzsnap + "/") == 0))
+				{
+					color_yellow();
+					myprintf("46686$ VSS: -to <<%Z>> is a name in the archive here, not the folder of the snapshot (as in q)\n", tofiles[i].c_str());
+					color_restore();
+				}
+			}
+			g_vssprima[0]= files;
+			g_vssprima[1]= tofiles;
+			for (size_t i= tofiles.size(); i < files.size(); i++)
 				tofiles.push_back(files[i]);
-			g_replaceme= tofiles[0].substr(0, 2);
+			g_replaceme= files[0].substr(0, 2);
 
 			if (flagdebug3)
 				myprintf("01938: -------------- %s -------\n", g_replaceme.c_str());
@@ -321309,12 +327479,14 @@ int Jidac::gestiscidataset()
 			{
 				if (flagdebug3)
 					myprintf("01939: PRE  FILES %s\n", files[i].c_str());
-				myreplace(files[i], g_replaceme, g_franzsnap);
+				files[i]= g_franzsnap + files[i].substr(2); /// 66.8l: c:/x C:/y too (checked above: one drive). It was VSS fail2
 				if (flagdebug3)
 					myprintf("01940: POST FILES %s\n", files[i].c_str());
 				if (files[i].substr(0, g_franzsnap.size()) != g_franzsnap)
 					error("VSS fail2: strange post files");
 			}
+			g_vssdopo[0]= files;
+			g_vssdopo[1]= tofiles;
 			/// -not/-only/-always name the real drive too: mapped onto the snapshot as files[] are,
 			/// or they would never match a scanned name (a -only would then archive nothing at all)
 			vector<string>* liste[3]= {&notfiles, &onlyfiles, &alwaysfiles};
@@ -321322,6 +327494,8 @@ int Jidac::gestiscidataset()
 				for (unsigned i= 0; i < liste[l]->size(); ++i)
 				{
 					string& pattern= (*liste[l])[i];
+					if (stringtolower(pattern).compare(0, g_franzsnap.size() + 1, g_franzsnap + "/") == 0) /// 66.8l: mapped already (as in q): the second folder of -home had no -not
+						continue;
 					if ((pattern.size() >= 2) && (pattern[1] == ':') && (toupper((unsigned char)pattern[0]) == toupper((unsigned char)g_replaceme[0])))
 					{
 						const string mappato= g_franzsnap + pattern.substr(2);
@@ -321375,6 +327549,11 @@ int Jidac::gestiscidataset()
 
 void Jidac::gestisciposttest()
 {
+	/// 66.8l: the worst one of the add, of -test and of -verify. jidacreset() puts errors at 0: with -test -verify together a
+	/// -test gone wrong was rc 0, and so what the add had to say with -test (65.25n wanted this, but looked after the reset)
+	int			 peggiore	  = errors;
+	const char	 comandoadd	  = command; /// 66.8m: testverify() leaves an l that takes everything: -verify after it as -verify alone
+	const string optionaladd  = g_optional;
 #ifdef ZPAQFULL /// NOSFTPSTART
 #if defined(_WIN32)
 	if (flagvss)
@@ -321385,7 +327564,9 @@ void Jidac::gestisciposttest()
 			myprintf("02161: -test on VSS\n");
 			all= false;
 			jidacreset();
-			errors+= testverify();
+			peggiore= std::max(peggiore, testverify());
+			command	  = comandoadd;
+			g_optional= optionaladd;
 		}
 		if (flagverify)
 		{
@@ -321393,7 +327574,7 @@ void Jidac::gestisciposttest()
 			myprintf("02162: -verify on VSS\n");
 			all= false;
 			jidacreset();
-			errors+= verify(true); // re-read, again
+			peggiore= std::max(peggiore, verify(true, NULL, true)); // re-read, again
 		}
 	}
 #endif // corresponds to #if (#if defined(_WIN32))
@@ -321418,9 +327599,9 @@ void Jidac::gestisciposttest()
 		jidacreset();
 		/// 65.25n: the worse of the two. It was errors= testverify(): a file not read by the add (gone after the
 		/// scan) was "with warnings" without -test, and "all OK" with it (the archive is good: the file is not in)
-		const int esitotest= testverify();
-		if (esitotest > errors)
-			errors= esitotest;
+		peggiore= std::max(peggiore, testverify());
+		command	  = comandoadd;
+		g_optional= optionaladd;
 	}
 	if ((flagverify) && (!flagvss))
 	{
@@ -321429,10 +327610,10 @@ void Jidac::gestisciposttest()
 			myprintf("02168: Do a verify()\n");
 		all= false;
 		jidacreset();
-		const int esitoverify= verify(true); // re-read, again. 65.25n: the worse, as above
-		if (esitoverify > errors)
-			errors= esitoverify;
+		peggiore= std::max(peggiore, verify(true, NULL, true)); // re-read, again. 65.25n: the worse, as above
 	}
+	if (peggiore > errors)
+		errors= peggiore;
 }
 
 void Jidac::handlemultiparttrim()
@@ -329664,6 +335845,72 @@ void Jidac::gestisciflagstat()
 	}
 }
 
+/// 66.8j: what the archive has of what the scan could not read stays as it is, not deleted (see nonletto). As r and c do since 65.25v.
+/// It was only for a share on Windows (66.8i), and not for a folder denied in there
+void Jidac::tieninonletti()
+{
+	if (flagnodelete || g_scannonlettinomi.empty())
+		return;
+	/// the names (in the archive) of what was not read; of a share, or of a disk, lost on the way, all that was asked of it
+	vector<string> cartelle= g_scannonlettinomi;
+#ifdef _WIN32
+	for (size_t i= 0; i < files.size(); i++)
+		if (radicepersa(files[i]))
+			cartelle.push_back(files[i]);
+#endif
+	std::set<string> nonlette;
+	for (size_t i= 0; i < cartelle.size(); i++)
+	{
+		string cartella= cartelle[i];
+#ifdef _WIN32
+		if (iswildcards(cartella))
+			cartella= extractfilepath(cartella);
+#endif
+		if (cartella == "")
+			continue;
+		string nome= rename(cartella);
+		string dentro= rename(isdirectory(cartella) ? cartella : cartella + "/"); /// (the source is folder/, on *nix it is folder here)
+#ifdef _WIN32
+		nome  = stringtolower(nome);
+		dentro= stringtolower(dentro);
+#endif
+		if (isdirectory(nome))
+			nome.resize(nome.size() - 1);
+		if (nome != "")
+			nonlette.insert(nome);
+		if (isdirectory(dentro) && (dentro.size() > 1))
+			nonlette.insert(dentro.substr(0, dentro.size() - 1));
+	}
+	int64_t tenuti= 0;
+	for (DTMap::iterator p= dt.begin(); p != dt.end(); ++p)
+		if (p->second.date && !p->second.data)
+		{
+			string nome= p->first; /// it, then the folder it is in, and so on
+#ifdef _WIN32
+			nome= stringtolower(nome);
+#endif
+			bool tieni= (nonlette.count(nome) > 0);
+			while ((!tieni) && (nome != ""))
+			{
+				const size_t barra= nome.rfind('/');
+				nome.resize((barra == string::npos) ? 0 : barra);
+				tieni= (nonlette.count(nome) > 0);
+			}
+			if (tieni)
+			{
+				p->second.data= 1; /// keep
+				tenuti++;
+			}
+		}
+	if (tenuti > 0)
+	{
+		color_yellow();
+		myprintf("46682$ %s files and folders that cannot be read now: NOT deleted, they stay in the archive as they are\n", migliaia(tenuti));
+		color_restore();
+		if (!flagignore)
+			g_scantenuti= tenuti;
+	}
+}
 void Jidac::gestisciorderbyemenoenne()
 {
 	///	Changin' the order of file, before archiving
@@ -329756,6 +336003,7 @@ void Jidac::gestisciorderbyemenoenne()
 
 	///	Mmmhh... seems nothing to do. Exit early and quickly
 ///	int removedcount= 0; // count
+	tieninonletti(); /// 66.8j
 	if (!flagnodelete)
 		for (DTMap::iterator p= dt.begin(); p != dt.end(); ++p)
 			if (p->second.date && !p->second.data)
@@ -330933,6 +337181,11 @@ int Jidac::add()
 	g_scantroppolunghi		 = 0; /// add() can run more than once (-home): count only this scan
 	g_scanrisorse			 = 0; /// 65.25z18
 	g_scannonletti			 = 0; /// 65.25z20
+	g_scantenuti			 = 0; /// 66.8j
+	g_scannonlettinomi.clear();
+#ifdef _WIN32
+	g_radiciperse.clear();
+#endif
 	if (!flagimage)
 	{
 		/// 65.15a: the files of the disk without a franz block: it holds the block READ from an archive (the records
@@ -331238,7 +337491,7 @@ int Jidac::add()
 	vector<ThreadID> tid(howmanythreads * 2 - 1);
 
 	ThreadID	wid;
-	CompressJob job(howmanythreads, tid.size(), &out);
+	CompressJob job(howmanythreads, tid.size(), &out, method.c_str()); /// 66.8b: the method, for the progress
 
 	if (g_fakewrite)
 		myprintf("02052: Processing %s (%s) in %s files (%s dirs), %d T ", migliaia(total_size), tohuman(total_size), migliaia2(int(vf.size())), migliaia3(folders), howmanythreads);
@@ -331952,6 +338205,8 @@ int Jidac::add()
 								}
 								else
 								{
+									if (job.progresso.attivo) /// 66.8c: at every buffer, not only at the steps of a big file
+										job.progresso.letto(total_size, total_done, sb.size(), ultimapercentuale);
 									if (p->second.expectedsize > 100000000)
 									{
 										int percentuale= (int)(100.0 * p->second.hashedsize / p->second.expectedsize) + 1;
@@ -331961,7 +338216,7 @@ int Jidac::add()
 										if (percentuale != ultimapercentuale)
 											if (percentuale % modulo == 0)
 											{
-												print_progress(total_size, total_done, g_inoutput, ultimapercentuale);
+												job.progresso.letto(total_size, total_done, sb.size(), ultimapercentuale); /// 66.8b
 												ultimapercentuale= percentuale;
 											}
 									}
@@ -332202,6 +338457,8 @@ int Jidac::add()
 				{
 					assert(frags > 0);
 					assert(frags < ht.size());
+					if (!flagimage) /// 66.8b: here, its data are sb (the list of the sizes comes now); sz goes into the next block
+						job.progresso.chiuso(total_size, total_done, sb.size(), sz, ultimapercentuale);
 					/// uint64_t theblocksize=0;
 					for (unsigned i= ht.size() - frags; i < ht.size(); ++i)
 					{
@@ -332223,9 +338480,6 @@ int Jidac::add()
 
 					if (flagdebug3)
 						myprintf("02087: operating on %s\n", fn.c_str());
-
-					if (!flagimage)
-						print_progress(total_size, total_done, g_inoutput, ultimapercentuale);
 
 					foto.metodo(m); /// 66.7d
 					if (method[0] != 'i')
@@ -332255,7 +338509,7 @@ int Jidac::add()
 								StringBuffer my_cj_in;	// uncompressed input
 								StringBuffer my_cj_out; // compressed output
 								my_cj_in.swap(sb);
-								blocco_comprimi(&my_cj_in, &my_cj_out, m, fn.c_str(), comment.c_str());
+								job.progresso.comprimi(my_cj_in, my_cj_out, m, fn.c_str(), comment.c_str(), job.progresso.dati); /// 66.8b
 								job.csize.push_back(my_cj_out.size());
 								if (job.out && my_cj_out.size() > 0)
 								{
@@ -332361,7 +338615,7 @@ int Jidac::add()
 					myprintf("02090: $$$$$$$$$$$$$ updated newname %s\n", newname.c_str());
 			}
 
-			print_progress(total_size, total_done, g_inoutput, ultimapercentuale);
+			job.progresso.letto(total_size, total_done, sb.size(), ultimapercentuale); /// 66.8b
 			if (!flagmemfile)
 #ifdef _WIN32
 				if ((!flagstdin))
@@ -332381,6 +338635,7 @@ int Jidac::add()
 		join(wid);
 		job.vivi= false; /// 65.25z24
 	}
+	job.progresso.fine(total_size, total_done); /// 66.8b: the 100%, after the last block
 
 	/// the index is built here, before the fragment tables: -lfast
 	/// needs the records of this version to store the history
@@ -332445,6 +338700,10 @@ int Jidac::add()
 		filelist_pointer(wp, indexchunks.size() + 1, cdatasize, blocklist, job.csize);
 
 	assert(is.size() == 0);
+	/// 66.8o: issue 395: the .xls and .ppt are always read again, and counted as updated: when they are the same nothing
+	/// is written for them, and nothing is updated. The version was only its header: it stayed there (a part of 104
+	/// bytes for every backup, one more version for every a), because the count was not 0
+	const bool versionevuota= indexchunks.empty() && job.csize.empty() && (cdatasize == 0) && (!filelistwrite);
 
 	outi.close();
 	///int64_t 
@@ -332626,6 +338885,8 @@ int Jidac::add()
 			myprintf("02135: new archive_size %s\n", migliaia(archive_size));
 	}
 
+	if (versionevuota && (files_added == 0) && (removed == 0)) /// 66.8o
+		files_updated= 0;
 	handlemultiparttrim();
 
 	// Truncate empty update from archive (if not indexed)
@@ -333467,6 +339728,220 @@ ThreadReturn add2_imgthread(void *i_arg)
 	}
 	return 0;
 }
+/*
+	66.8r: a -ssd, the small files read ahead by several threads. The loop of add2() opened, read and closed them one
+	at a time, and with a lot of small files (on Windows above all) it waits for the opens. Here two batches of them:
+	while the loop works on one, the threads fill the other. The loop is the one of always, in the order of always:
+	only its bytes come from here, so the archive is the same.
+	A file that is not read well, or not as big as the scan said, is not here: the loop opens and reads it by itself,
+	with the messages of always. Not for images, stdin, the virtual files, ac, and the big ones (-turbo)
+*/
+#ifndef ZPAQ_SSDLETTORI
+#define ZPAQ_SSDLETTORI 8
+#endif
+#define ZPAQ_SSDLOTTO ((int64_t)32 << 20)
+#define ZPAQ_SSDLOTTOFILE 2048
+struct s_anticipofile
+{
+	size_t	fi;	   /// in vf
+	int64_t posto; /// in the buffer of the batch
+	int64_t size;  /// of the scan: one byte more is asked, to see a file that grows
+	bool	buono; // out: read whole, those bytes
+};
+struct s_anticipolotto
+{
+	const std::vector<DTMap::iterator> *vf;
+	std::vector<char>					buf;
+	std::vector<s_anticipofile>			file;
+	std::vector<ThreadID>				tid;
+	size_t								fine; /// the first of vf after this batch
+	size_t								cursore;
+#ifdef _WIN32
+	volatile LONG prossimo;
+#else
+	volatile int prossimo;
+#endif
+	s_anticipolotto() : vf(NULL), fine(0), cursore(0), prossimo(0) {}
+};
+static bool anticipo_leggi(const char *i_nome, char *o_buf, int64_t i_size)
+{
+	if (g_control_c)
+		return false;
+	FP f= myfopen(i_nome, RB);
+	if (f == FPNULL)
+		return false;
+	int64_t letti= 0;
+	bool	bene = true;
+	while (letti <= i_size)
+	{
+#ifdef _WIN32
+		DWORD r= 0; /// not fread(): it counts the reads that fail, and the loop does it again
+		if (!ReadFile(f, o_buf + letti, (DWORD)(i_size + 1 - letti), &r, NULL))
+			bene= false;
+#else
+		const size_t r= fread(o_buf + letti, 1, (size_t)(i_size + 1 - letti), f);
+		if (ferror(f))
+			bene= false;
+#endif
+		if ((!bene) || (r == 0))
+			break;
+		letti+= (int64_t)r;
+	}
+	myfclose(&f);
+	return bene && (letti == i_size);
+}
+ThreadReturn anticipo_thread(void *i_arg)
+{
+	s_anticipolotto *l= (s_anticipolotto *)i_arg;
+	while (true)
+	{
+#ifdef _WIN32
+		const size_t i= (size_t)(InterlockedIncrement(&l->prossimo) - 1);
+#else
+		const size_t i= (size_t)__sync_fetch_and_add(&l->prossimo, 1);
+#endif
+		if (i >= l->file.size())
+			break;
+		s_anticipofile &f= l->file[i];
+		try
+		{
+			f.buono= anticipo_leggi((*l->vf)[f.fi]->first.c_str(), &l->buf[(size_t)f.posto], f.size);
+		}
+		catch (...)
+		{
+			f.buono= false;
+		}
+	}
+	return 0;
+}
+class add2_anticipo
+{
+  public:
+	int64_t serviti;
+	int64_t rifatti; /// asked, and left to the loop
+	add2_anticipo(const std::vector<DTMap::iterator> &i_vf, bool i_attivo, int i_thread) : serviti(0), rifatti(0), vf(i_vf), attivo(i_attivo), quale(0), lettori(0)
+	{
+		lettori= std::min(i_thread, (int)(ZPAQ_SSDLETTORI));
+		if (lettori < 2)
+			attivo= false;
+		lotto[0].vf= lotto[1].vf= &vf;
+	}
+	~add2_anticipo()
+	{
+		aspetta(lotto[0]);
+		aspetta(lotto[1]);
+	}
+	/// the bytes of vf[i_fi], or NULL: not here. i_fi grows at every call. Good up to the next call
+	const char *prendi(size_t i_fi, int64_t &o_size)
+	{
+		if (!attivo)
+			return NULL;
+		if (i_fi >= lotto[quale].fine)
+		{
+			s_anticipolotto &altro= lotto[1 - quale];
+			if (i_fi >= altro.fine) /// the first time, or the loop jumped over it
+			{
+				aspetta(altro);
+				if (!parti(altro, i_fi))
+					return NULL;
+			}
+			aspetta(altro);
+			quale= 1 - quale;
+			parti(lotto[1 - quale], lotto[quale].fine);
+		}
+		s_anticipolotto &l= lotto[quale];
+		while ((l.cursore < l.file.size()) && (l.file[l.cursore].fi < i_fi))
+			l.cursore++;
+		if ((l.cursore >= l.file.size()) || (l.file[l.cursore].fi != i_fi))
+			return NULL;
+		const s_anticipofile &f= l.file[l.cursore];
+		if (!f.buono)
+		{
+			rifatti++;
+			return NULL;
+		}
+		serviti++;
+		o_size= f.size;
+		return &l.buf[(size_t)f.posto];
+	}
+
+  private:
+	const std::vector<DTMap::iterator> &vf;
+	bool								attivo;
+	s_anticipolotto						lotto[2];
+	int									quale;
+	int									lettori;
+	add2_anticipo(const add2_anticipo &);
+	add2_anticipo &operator=(const add2_anticipo &);
+	void aspetta(s_anticipolotto &l)
+	{
+		for (size_t i= 0; i < l.tid.size(); i++)
+		{
+			join(l.tid[i]);
+#ifdef _WIN32
+			CloseHandle(l.tid[i]);
+#endif
+		}
+		l.tid.clear();
+	}
+	bool parti(s_anticipolotto &l, size_t i_da)
+	{
+		l.file.clear();
+		l.cursore	 = 0;
+		l.prossimo	 = 0;
+		int64_t byte = 0;
+		size_t	fi	 = i_da;
+		for (; (fi < vf.size()) && (l.file.size() < ZPAQ_SSDLOTTOFILE); fi++)
+		{
+			const int64_t size= vf[fi]->second.size;
+			/// (a size of 0 can be a file of /proc, that does not say it)
+			if ((size <= 0) || (size >= ZPAQ_TURBOMIN) || ismemfile(vf[fi]->first))
+				continue;
+#ifdef unix
+			if (flagtar && tar_isspecial(vf[fi]->second.attr)) /// never opened
+				continue;
+#endif
+			if (byte + size + 1 > ZPAQ_SSDLOTTO)
+				break;
+			s_anticipofile f;
+			f.fi   = fi;
+			f.posto= byte;
+			f.size = size;
+			f.buono= false;
+			l.file.push_back(f);
+			byte+= size + 1;
+		}
+		l.fine= fi;
+		if (l.file.size() < 8) /// not worth the threads
+		{
+			l.file.clear();
+			return true;
+		}
+		try
+		{
+			if (l.buf.size() < (size_t)byte)
+				l.buf.resize((size_t)byte);
+			l.tid.reserve((size_t)lettori);
+		}
+		catch (std::bad_alloc &) /// little RAM: as without -ssd
+		{
+			l.file.clear();
+			attivo= false;
+			return false;
+		}
+		for (int i= 0; i < lettori; i++)
+		{
+			ThreadID t;
+			if (!run_o_meno(t, anticipo_thread, &l, (size_t)i + 1)) /// none: the loop does it all
+			{
+				lettori= (i > 0) ? i : 1;
+				break;
+			}
+			l.tid.push_back(t);
+		}
+		return true;
+	}
+};
 int Jidac::add2()
 {
 #ifndef NOKOMLA
@@ -333786,6 +340261,11 @@ int Jidac::add2()
 	g_scantroppolunghi		 = 0; /// add() can run more than once (-home): count only this scan
 	g_scanrisorse			 = 0; /// 65.25z18
 	g_scannonletti			 = 0; /// 65.25z20
+	g_scantenuti			 = 0; /// 66.8j
+	g_scannonlettinomi.clear();
+#ifdef _WIN32
+	g_radiciperse.clear();
+#endif
 	if (!flagimage)
 	{
 		/// 65.15a: the files of the disk without a franz block: it holds the block READ from an archive (the records
@@ -334100,7 +340580,7 @@ int Jidac::add2()
 	vector<ThreadID> tid(howmanythreads * 2 - 1);
 
 	ThreadID	wid;
-	CompressJob job(howmanythreads, tid.size(), &out);
+	CompressJob job(howmanythreads, tid.size(), &out, method.c_str()); /// 66.8b: the method, for the progress
 
 	if (g_fakewrite)
 		myprintf("02052: Processing %s (%s) in %s files (%s dirs), %d T ", migliaia(total_size), tohuman(total_size), migliaia2(int(vf.size())), migliaia3(folders), howmanythreads);
@@ -334532,8 +341012,18 @@ int Jidac::add2()
 	std::vector<std::vector<s_add2frag> > turbolists((size_t)turbothreads);
 	foto_blocchi foto; /// 66.7d a -jpg (after the order of -compress)
 	foto.ordina(vf, classedi);
+	/// 66.8r (after the last change to the order of vf)
+	bool anticipare= flagssd && (turbothreads > 1) && (!flagimage) && (!flagstdin) && (!flagdebug);
+#ifdef _WIN32
+	if (flagac || flagwim)
+		anticipare= false;
+#endif
+	add2_anticipo anticipo(vf, anticipare, howmanythreads);
 	for (unsigned fi= 0; fi <= vf.size(); ++fi)
 	{
+		const char	   *pronto	  = NULL; /// 66.8r: the file is here already
+		int64_t			prontosize= 0;
+		int64_t			prontopos = 0;
 		FP				in	  = FPNULL;
 		int				bufptr= 0, buflen= 0; // read pointer and limit
 		DTMap::iterator p;
@@ -334590,6 +341080,8 @@ int Jidac::add2()
 					if (g_touch != 0)
 						p->second.date= g_touch;
 				}
+				else if ((pronto= anticipo.prendi(fi, prontosize)) != NULL) /// 66.8r
+					p->second.expectedsize= prontosize;
 				else
 				{
 					in= myfopen(p->first.c_str(), RB);
@@ -334818,6 +341310,8 @@ int Jidac::add2()
 				{
 					assert(frags > 0);
 					assert(frags < ht.size());
+					if (!flagimage) /// 66.8b: here, its data are sb (the list of the sizes comes now); sz goes into the next block
+						job.progresso.chiuso(total_size, total_done, sb.size(), sz, ultimapercentuale);
 					/// uint64_t theblocksize=0;
 					for (unsigned i= ht.size() - frags; i < ht.size(); ++i)
 					{
@@ -334845,9 +341339,6 @@ int Jidac::add2()
 
 					if (flagdebug3)
 						myprintf("02087: operating on %s\n", fn.c_str());
-
-					if (!flagimage)
-						print_progress(total_size, total_done, g_inoutput, ultimapercentuale);
 
 					if (g_cattivo) /// 65.22h -compress: what this block is, for the end of a
 					{
@@ -334883,7 +341374,7 @@ int Jidac::add2()
 								StringBuffer my_cj_out; // compressed output
 								my_cj_in.swap(sb);
 								const std::chrono::steady_clock::time_point via= std::chrono::steady_clock::now(); /// 65.22h
-								blocco_comprimi(&my_cj_in, &my_cj_out, m, fn.c_str(), comment.c_str());
+								job.progresso.comprimi(my_cj_in, my_cj_out, m, fn.c_str(), comment.c_str(), job.progresso.dati); /// 66.8b
 								job.csize.push_back(my_cj_out.size());
 								job.ctempo.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now() - via).count());
 								if (job.out && my_cj_out.size() > 0)
@@ -335477,7 +341968,7 @@ int Jidac::add2()
 					memcpy(&turbobuf[1 - qui][0] + TURBOROOM - carry, base + e, (size_t)carry);
 				qui= 1 - qui;
 				if ((!flagnoeta) && (!turboimg))
-					print_progress(total_size, total_done, g_inoutput, ultimapercentuale);
+					job.progresso.letto(total_size, total_done, sb.size(), ultimapercentuale); /// 66.8b
 			}
 			if (turboimg)
 			{
@@ -335748,6 +342239,16 @@ int Jidac::add2()
 								buflen= thefranzfs.ramread(g_ioBUFSIZE, buf);
 							else if (flagstdin)
 								buflen= fread(buf, 1, g_ioBUFSIZE, stdin);
+							else if (pronto != NULL) /// 66.8r
+							{
+								size_t quanti= (size_t)(prontosize - prontopos);
+								if (quanti > (size_t)g_ioBUFSIZE)
+									quanti= (size_t)g_ioBUFSIZE;
+								if (quanti > 0)
+									memcpy(buf, pronto + prontopos, quanti);
+								prontopos+= (int64_t)quanti;
+								buflen= (int)quanti;
+							}
 							else
 								buflen= fread(buf, 1, g_ioBUFSIZE, in);
 						}
@@ -335809,6 +342310,8 @@ int Jidac::add2()
 								}
 								else
 								{
+									if (job.progresso.attivo) /// 66.8c: at every buffer, not only at the steps of a big file
+										job.progresso.letto(total_size, total_done, sb.size(), ultimapercentuale);
 									if (p->second.expectedsize > 100000000)
 									{
 										int percentuale= (int)(100.0 * p->second.hashedsize / p->second.expectedsize) + 1;
@@ -335818,7 +342321,7 @@ int Jidac::add2()
 										if (percentuale != ultimapercentuale)
 											if (percentuale % modulo == 0)
 											{
-												print_progress(total_size, total_done, g_inoutput, ultimapercentuale);
+												job.progresso.letto(total_size, total_done, sb.size(), ultimapercentuale); /// 66.8b
 												ultimapercentuale= percentuale;
 											}
 									}
@@ -336070,6 +342573,8 @@ int Jidac::add2()
 				{
 					assert(frags > 0);
 					assert(frags < ht.size());
+					if (!flagimage) /// 66.8b: here, its data are sb (the list of the sizes comes now); sz goes into the next block
+						job.progresso.chiuso(total_size, total_done, sb.size(), sz, ultimapercentuale);
 					/// uint64_t theblocksize=0;
 					for (unsigned i= ht.size() - frags; i < ht.size(); ++i)
 					{
@@ -336097,9 +342602,6 @@ int Jidac::add2()
 
 					if (flagdebug3)
 						myprintf("02087: operating on %s\n", fn.c_str());
-
-					if (!flagimage)
-						print_progress(total_size, total_done, g_inoutput, ultimapercentuale);
 
 					if (g_cattivo) /// 65.22h -compress: what this block is, for the end of a
 					{
@@ -336135,7 +342637,7 @@ int Jidac::add2()
 								StringBuffer my_cj_out; // compressed output
 								my_cj_in.swap(sb);
 								const std::chrono::steady_clock::time_point via= std::chrono::steady_clock::now(); /// 65.22h
-								blocco_comprimi(&my_cj_in, &my_cj_out, m, fn.c_str(), comment.c_str());
+								job.progresso.comprimi(my_cj_in, my_cj_out, m, fn.c_str(), comment.c_str(), job.progresso.dati); /// 66.8b
 								job.csize.push_back(my_cj_out.size());
 								job.ctempo.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now() - via).count());
 								if (job.out && my_cj_out.size() > 0)
@@ -336283,7 +342785,7 @@ int Jidac::add2()
 					myprintf("02090: $$$$$$$$$$$$$ updated newname %s\n", newname.c_str());
 			}
 
-			print_progress(total_size, total_done, g_inoutput, ultimapercentuale);
+			job.progresso.letto(total_size, total_done, sb.size(), ultimapercentuale); /// 66.8b
 			if (!flagmemfile)
 #ifdef _WIN32
 				if ((!flagstdin))
@@ -336293,6 +342795,8 @@ int Jidac::add2()
 					myfclose(&in);
 		}
 	}
+	if (flagverbose && (anticipo.serviti + anticipo.rifatti > 0)) /// 66.8r
+		myprintf("10263: -ssd: %s small files read ahead (%s left to the loop)\n", migliaia(anticipo.serviti), migliaia2(anticipo.rifatti));
 	assert(sb.size() == 0);
 	if (howmanythreads > 1)
 	{
@@ -336311,6 +342815,7 @@ int Jidac::add2()
 		CloseHandle(wid);
 #endif
 	}
+	job.progresso.fine(total_size, total_done); /// 66.8b: the 100%, after the last block
 	if (g_cattivo) /// 65.22h -compress: what every group did
 	{
 		for (size_t i= 0; i < blocchiclasse.size(); i++)
@@ -336394,6 +342899,10 @@ int Jidac::add2()
 		filelist_pointer(wp, indexchunks.size() + 1, cdatasize, blocklist, job.csize);
 
 	assert(is.size() == 0);
+	/// 66.8o: issue 395: the .xls and .ppt are always read again, and counted as updated: when they are the same nothing
+	/// is written for them, and nothing is updated. The version was only its header: it stayed there (a part of 104
+	/// bytes for every backup, one more version for every a), because the count was not 0
+	const bool versionevuota= indexchunks.empty() && job.csize.empty() && (cdatasize == 0) && (!filelistwrite);
 
 	outi.close();
 	///int64_t 
@@ -336575,6 +343084,8 @@ int Jidac::add2()
 			myprintf("02135: new archive_size %s\n", migliaia(archive_size));
 	}
 
+	if (versionevuota && (files_added == 0) && (removed == 0)) /// 66.8o
+		files_updated= 0;
 	handlemultiparttrim();
 
 	// Truncate empty update from archive (if not indexed)

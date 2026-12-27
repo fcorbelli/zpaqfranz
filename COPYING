@@ -163,4 +163,11 @@ Credits and copyrights and licenses and links and internal bookmarks
 59 Thanks to https://github.com/YadeWira                for bug hunting   
 60 Thanks to https://github.com/plusky                  for testing on OpenSUSE
 61 Thanks to https://github.com/VSteveHL                for "strange chars" issue
+62 Thanks to https://github.com/HonzaCholt              for testing on different systems + jit2 idea
+63 Thanks to https://github.com/Keden92                 for extract to stdout silently drops zero-filled
+64 Thanks to https://github.com/billatarm               for the idea of optional -openssl
+65 Thanks to https://github.com/thometal                for "challenge" to a direct komla ZPAQL decoder
+66 Thanks to https://github.com/periodic1236            for the idea of repack rehash
+67 Thanks to https://github.com/Mik-esy                 for backup's better .xls support
+
 

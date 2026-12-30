@@ -156,8 +156,8 @@ OTHER DEALINGS IN THE SOFTWARE.
 #endif
 
 /// PIECE_END.config.h
-#define ZPAQ_VERSION "67.1z75"
-#define ZPAQ_DATE "(2026-12-29)"
+#define ZPAQ_VERSION "67.1z"
+#define ZPAQ_DATE "(2026-12-30)"
 /// PIECE_START.platform.h
 
 
@@ -110108,9 +110108,7 @@ void   archivio_indietro(const string &i_archivio, int64_t i_prima);
 #endif /// NOSFTPEND
 
 /// sanitize.cpp
-#if defined(_WIN32) || !defined(ANCIENT)
 string nomecollisione(const string &i_nome, int i_numero, bool i_togli);
-#endif // if defined(_WIN32) || !defined(ANCIENT)
 
 /// progress.cpp
 void print_progress(int64_t ts, int64_t td, int64_t i_scritti, int i_percentuale, bool i_codifica= false, bool i_finito= false, double i_eta= -1.0, int64_t i_velocita= 0, int64_t i_proiezione= 0);
@@ -110208,6 +110206,7 @@ string	 vss_nomecollegamento(const string &i_nome);
 string	 vss_nomedisco(const string &i_nome);
 bool	 rename_prefisso(const string &i_prefisso, const string &i_nome);
 bool	 rename_to(const vector<string> &i_files, const vector<string> &i_tofiles, const string &i_nome, string &o_nome);
+void	 tocartelle(const vector<string> &i_files, const vector<string> &i_tofiles);
 uint32_t checkfilename(const string &i_filename, int *o_toolongfilenames, int *o_adsfilenames, int *o_utf8names, int *o_reservedfilenames, int *o_windowspath, int *o_windowsunc, int *o_relativepath);
 
 /// paranoid.cpp
@@ -152845,8 +152844,6 @@ bool saggiascrivibilitacartella(string i_cartella)
 	/// took away the test file of each other: "00929 Cannot write on -to", rc 2 (mirate.py, 3 at a time on FreeBSD)
 #if defined(_WIN32)
 	testfile= percorso + "test$$$_" + myto_string((int64_t)GetCurrentProcessId()) + ".txt.me";
-#elif defined(ESX) || defined(ANCIENT)
-	testfile= percorso + "test$$$.txt.me";
 #else
 	testfile= percorso + "test$$$_" + myto_string((int64_t)getpid()) + ".txt.me";
 #endif
@@ -152886,10 +152883,10 @@ string g_realtemp()
 }
 #endif // corresponds to #ifdef (#ifdef _WIN32)
 
-#if !defined(_WIN32) && !defined(ESX) && !defined(ANCIENT)
+#ifndef _WIN32
 /// 67.1z71: the folders of this run, <ms>_<pid>, one for every call of g_gettempdirectory(). At the exit the empty ones are taken away: before, nobody
 /// did it, and they stayed in /tmp. Only rmdir(): one with something inside stays. Not their parent: another zpaqfranz may be about to write there.
-/// (ESX and ANCIENT have one folder, the same for everybody)
+/// 67.1z: ESX and ANCIENT too (they had one folder, the same for everybody: two x together, and one could not start)
 static pthread_mutex_t		g_tempblocco= PTHREAD_MUTEX_INITIALIZER;
 static std::vector<string> *g_tempfatte = NULL; /// never freed: atexit() can come after the destructors
 static pid_t				g_temppid	= 0;
@@ -152913,7 +152910,7 @@ static void tempricorda(const string &i_cartella)
 		g_tempfatte->push_back(i_cartella);
 	pthread_mutex_unlock(&g_tempblocco);
 }
-#endif // corresponds to #if (#if !defined(_WIN32) && !defined(ESX) && !defined(ANCIENT))
+#endif // corresponds to #ifndef (#ifndef _WIN32)
 /// 65.15z: not only ZPAQFULL: -lowram (pocaram) writes its cuts here, the open version too
 string g_gettempdirectory()
 {
@@ -152943,10 +152940,6 @@ string g_gettempdirectory()
 	return temppath;
 #else
 
-#if defined(ESX) || defined(ANCIENT)
-	string randomfolder= "/tmp/_zpaqfranz/";
-#else
-
 	/// string temporaneo=migliaia(mtime());
 	///	string randomfolder="/tmp/_zpaqfranz/"+temporaneo+'/';
 	/// one for every user: a /tmp/_zpaqfranz made by root cannot be written by the others
@@ -152955,7 +152948,6 @@ string g_gettempdirectory()
 	string		 randomfolder= "/tmp/_zpaqfranz/" + quando + '/';
 	if (geteuid() != 0)
 		randomfolder= "/tmp/_zpaqfranz_" + myto_string((int64_t)geteuid()) + "/" + quando + '/';
-#endif // corresponds to #if (#if defined(ESX) || defined(ANCIENT))
 
 	if (flagdebug3)
 		myprintf("00182: LinuX ********************** randomfolder [1] |%s|\n", randomfolder.c_str());
@@ -152964,9 +152956,7 @@ string g_gettempdirectory()
 		myprintf("00183! Guru, cannot write inside randomfolder %Z\n", randomfolder.c_str());
 		seppuku();
 	}
-#if !defined(ESX) && !defined(ANCIENT)
 	tempricorda(randomfolder);
-#endif // corresponds to #if (#if !defined(ESX) && !defined(ANCIENT))
 
 	return randomfolder;
 #endif // corresponds to #if (#if defined(_WIN32) || defined(_WIN64))
@@ -193277,16 +193267,9 @@ int Jidac::zfsreceive()
 		string estensione= prendiestensione(temp);
 		if (estensione == "zfs")
 		{
-			if (a->second.isordered)
-			{
-				filesize.push_back(a->second.size);
-				filename.push_back(a->first.c_str());
-			}
-			else
-			{
-				myprintf("00343! GURU file is not ordered <<%s>> \n", a->first.c_str());
-				return 2;
-			}
+			/// 67.1z: in order or not (it was refused, 00343): x -stdout gives them all
+			filesize.push_back(a->second.size);
+			filename.push_back(a->first.c_str());
 		}
 	}
 	char nomeatteso[20];
@@ -194613,7 +194596,6 @@ uint64_t Jidac::hashastringa(const string &i_string)
 	myhash.add(i_string.c_str(), i_string.size());
 	return myhash.hash();
 }
-#if defined(_WIN32) || !defined(ANCIENT)
 /*
 	65.16i: the name of a file whose name is taken: nome.ext => nome_00000001.ext, no extension => nome_00000001, and
 	.bashrc => .bashrc_00000001 (all extension: it came out the same, and two files on one name). It is a key of dt: no
@@ -194638,7 +194620,6 @@ string nomecollisione(const string &i_nome, int i_numero, bool i_togli)
 		return percorso + nome + numero;
 	return percorso + nome.substr(0, punto) + numero + nome.substr(punto);
 }
-#endif // if defined(_WIN32) || !defined(ANCIENT)
 #ifdef _WIN32
 void changeKey(DTMap &m, const std::string &oldKey, const std::string &newKey)
 {
@@ -194738,14 +194719,11 @@ uint32_t Jidac::casekollision(DTMap &i_dtmap, vector<string> &o_collisions, bool
 			}
 			else
 			{
-#ifndef ANCIENT
 				/// macos
 
 				std::vector<uint64_t>::iterator it;
 				it= std::upper_bound(hashedstrings.begin(), hashedstrings.end(), hashato);
 				hashedstrings.insert(it, hashato);
-
-#endif // corresponds to #ifndef (#ifndef ANCIENT)
 			}
 		}
 	int64_t endkoll= mtime();
@@ -223040,6 +223018,10 @@ struct ExtractJob
 	int64_t ssdscritti;									 // 66.8r: x -ssd, the small files written by the threads (under write_mutex)
 	int64_t stdoutscritti;								 // issue 396: x -stdout, the bytes gone to stdout
 	void	scrivipiccoli(Block &b, const char *i_dati); /// 66.8r
+#ifdef ANCIENT
+	int stdoutfuoriordine(DTMap::iterator i_p); /// 67.1z
+#endif
+	std::set<string> nonaperti; /// 67.1z: the files that could not be opened: said once, not at every block (under write_mutex)
 	/// 67.1z63: i_byte more extracted (under mutex)
 	void fatto(int64_t i_byte)
 	{
@@ -223840,6 +223822,209 @@ void ExtractJob::scrivipiccoli(Block &b, const char *i_dati)
 	}
 }
 #endif // corresponds to #ifndef (#ifndef ANCIENT)
+#ifdef ANCIENT
+/*
+	67.1z: x -stdout of a file whose fragments are not one after the other in the archive: it repeats itself, or shares data with
+	something older. stdout only goes forward, decompressThread() writes block after block; the other builds have the sequential
+	engine for it, that is not here (ESX and NAS are ANCIENT too): it was exit code 2, not a byte and not a word.
+	So: the fragments one by one as the file wants them, by this thread. The blocks decompressed stay in RAM while there is room;
+	then the first to go is the one that will be needed again last. One that is not needed any more goes at once
+*/
+struct s_stdoutblocco
+{
+	StringBuffer	 dati;
+	vector<uint64_t> dove;	/// where every fragment is in dati
+	vector<bool>	 rotto; /// the ones that are not right: the file may not want them
+	size_t			 prima; /// the next fragment of the file that wants it
+	s_stdoutblocco(size_t i_byte) : dati(i_byte), prima(0)
+	{
+	}
+};
+struct s_stdoutaperti
+{
+	std::map<unsigned, s_stdoutblocco *> b;
+	int64_t								 byte;
+	s_stdoutaperti() : byte(0)
+	{
+	}
+	~s_stdoutaperti()
+	{
+		while (!b.empty())
+			chiudi(b.begin());
+	}
+	void chiudi(std::map<unsigned, s_stdoutblocco *>::iterator i_quale)
+	{
+		byte-= (int64_t)i_quale->second->dove.back();
+		delete i_quale->second;
+		b.erase(i_quale);
+	}
+	void chiudilontano()
+	{
+		std::map<unsigned, s_stdoutblocco *>::iterator lontano= b.begin();
+		for (std::map<unsigned, s_stdoutblocco *>::iterator i= b.begin(); i != b.end(); ++i)
+			if (i->second->prima > lontano->second->prima)
+				lontano= i;
+		chiudi(lontano);
+	}
+};
+/// the block, decompressed up to the last fragment that the file wants, every fragment checked
+static s_stdoutblocco *stdout_apri(ExtractJob &job, InputArchive &in, const Block &b, s_stdoutaperti &io_aperti, int64_t i_tetto)
+{
+	vector<uint64_t> dove(1, 0);
+	for (unsigned j= 0; j < b.size; ++j)
+	{
+		if (job.jd.ht[b.start + j].usize < 0)
+			error("streaming fragment in file");
+		dove.push_back(dove.back() + (uint64_t)job.jd.ht[b.start + j].usize);
+	}
+	const uint64_t serve= dove.back();
+	while ((!io_aperti.b.empty()) && (io_aperti.byte + (int64_t)serve > i_tetto))
+		io_aperti.chiudilontano();
+	s_stdoutblocco *nuovo= new s_stdoutblocco((size_t)serve + 131072);
+	try
+	{
+		nuovo->dove= dove;
+		in.seek(b.offset, SEEK_SET);
+		libzpaq::Decompresser d;
+		lettorelimitato		  limitato(&in, b.bsize);
+		d.setInput((b.bsize > 0) ? (libzpaq::Reader *)&limitato : (libzpaq::Reader *)&in);
+		nuovo->dati.setLimit(limiteblocco(b.usize, b.bsize));
+		d.setOutput(&nuovo->dati);
+		double mem= 0;
+		if (!d.findBlock(&mem))
+			error("archive block not found");
+		if (mem > job.maxMemory)
+			job.maxMemory= mem;
+		while (d.findFilename())
+		{
+			d.readComment();
+			while ((nuovo->dati.size() < serve) && d.decompress(1 << 14))
+				;
+			if (nuovo->dati.size() >= serve)
+				break;
+			d.readSegmentEnd();
+		}
+		if (nuovo->dati.size() < serve)
+			error("unexpected end of compressed data");
+		libzpaq::SHA1 sha1;
+		for (unsigned j= 0; j < b.size; ++j)
+		{
+			sha1.write(nuovo->dati.c_str() + dove[j], (int64_t)(dove[j + 1] - dove[j]));
+			nuovo->rotto.push_back(memcmp(sha1.result(), job.jd.ht[b.start + j].sha1, 20) != 0);
+		}
+	}
+	catch (...)
+	{
+		delete nuovo;
+		throw;
+	}
+	return nuovo;
+}
+/// 0: all of the file went to stdout. 1: too, but its blocks have something damaged that is not of this file. 2: it stops there, and
+/// extract() sees that some bytes are missing (10269)
+int ExtractJob::stdoutfuoriordine(DTMap::iterator i_p)
+{
+	const vector<unsigned>	  &ptr= i_p->second.ptr;
+	vector<unsigned>		   dentro(ptr.size(), 0); /// the block of every fragment
+	vector<size_t>			   poi(ptr.size(), 0);	  /// the next fragment of the file in the same block
+	std::map<unsigned, size_t> visto;
+	for (size_t j= ptr.size(); j > 0; j--)
+	{
+		size_t lo= 0, hi= jd.block.size() - 1;
+		while (lo < hi)
+		{
+			const size_t mid= (lo + hi + 1) / 2;
+			if (ptr[j - 1] < jd.block[mid].start)
+				hi= mid - 1;
+			else
+				lo= mid;
+		}
+		dentro[j - 1]						  = (unsigned)lo;
+		std::map<unsigned, size_t>::iterator v= visto.find((unsigned)lo);
+		poi[j - 1]							  = (v == visto.end()) ? ptr.size() : v->second;
+		visto[(unsigned)lo]					  = j - 1;
+	}
+	/// half of the free RAM, the other half is for the model of the block being decompressed. A 32 bit program: 512 MB
+	int64_t tetto= (ram_budget > 0) ? ram_budget / 2 : 134217728;
+	if ((sizeof(void *) < 8) && (tetto > 536870912))
+		tetto= 536870912;
+	InputArchive in(jd.archive.c_str());
+	if (!in.isopen())
+		return 2;
+	s_stdoutaperti aperti;
+	int64_t		   offset= 0;
+	int			   esito = 0;
+	for (size_t j= 0; j < ptr.size();)
+	{
+		if (g_control_c)
+			return 2;
+		const unsigned								   quale = dentro[j];
+		const Block									  &b	 = jd.block[quale];
+		std::map<unsigned, s_stdoutblocco *>::iterator aperto= aperti.b.find(quale);
+		while (aperto == aperti.b.end())
+		{
+			try
+			{
+				s_stdoutblocco *nuovo= stdout_apri(*this, in, b, aperti, tetto);
+				aperti.byte+= (int64_t)nuovo->dove.back();
+				aperto= aperti.b.insert(std::make_pair(quale, nuovo)).first;
+				if (std::find(nuovo->rotto.begin(), nuovo->rotto.end(), true) != nuovo->rotto.end())
+					esito= 1;
+			}
+			catch (std::bad_alloc &)
+			{
+				if (aperti.b.empty())
+				{
+					myprintf("10293! -stdout: out of RAM on the block at %s\n", migliaia(b.offset));
+					return 2;
+				}
+				tetto= aperti.byte / 2; /// less of them, and again
+				while (!aperti.b.empty())
+					aperti.chiudi(aperti.b.begin());
+			}
+			catch (std::exception &e)
+			{
+				myprintf("10294! -stdout: the block at %s is damaged (%s): the file stops here\n", migliaia(b.offset), e.what());
+				return 2;
+			}
+		}
+		const vector<uint64_t> &dove = aperto->second->dove;
+		const vector<bool>	   &rotto= aperto->second->rotto;
+		const size_t			da	 = ptr[j] - b.start;
+		size_t					k	 = j + 1;
+		if (rotto[da])
+		{
+			myprintf("10294! -stdout: the block at %s is damaged (bad checksum): the file stops here\n", migliaia(b.offset));
+			return 2;
+		}
+		while ((k < ptr.size()) && (dentro[k] == quale) && (ptr[k] == ptr[k - 1] + 1) && (!rotto[ptr[k] - b.start]) && (dove[ptr[k] - b.start + 1] - dove[da] <= 0x7fffffff))
+			k++;
+		const size_t usize= (size_t)(dove[ptr[k - 1] - b.start + 1] - dove[da]);
+		if ((usize > 0) && (fwrite(aperto->second->dati.c_str() + dove[da], 1, usize, stdout) != usize))
+		{
+			const string perche= strerror(errno);
+			color_red();
+			myprintf("10268! -stdout: cannot write %s bytes at %s (%s): the data are NOT whole <<%Z>>\n", migliaia(usize), migliaia2(offset), perche.c_str(), i_p->first.c_str());
+			color_restore();
+			huge_errore= true;
+			nonscritti.insert(i_p->first);
+			return 2;
+		}
+		offset+= (int64_t)usize;
+		stdoutscritti+= (int64_t)usize;
+		i_p->second.data+= (int64_t)(k - j);
+		fatto((int64_t)usize);
+		print_progress(total_size, total_done, -1, -1);
+		aperto->second->prima= poi[k - 1];
+		if (poi[k - 1] >= ptr.size())
+			aperti.chiudi(aperto);
+		j= k;
+	}
+	if (esito == 1)
+		myprintf("10296$ -stdout: the file is right, but its blocks have something damaged, of other files: t says it\n");
+	return esito;
+}
+#endif // corresponds to #ifdef (#ifdef ANCIENT)
 ThreadReturn decompressThread(void *arg)
 {
 	ExtractJob &job		 = *(ExtractJob *)arg;
@@ -224031,6 +224216,9 @@ ThreadReturn decompressThread(void *arg)
 				DTMap::iterator p= b.files[ip];
 				if (p->second.date == 0 || p->second.data < 0 || p->second.data >= int64_t(p->second.ptr.size()))
 					continue; // don't write
+				/// 67.1z: not opened, for the block before
+				if ((!job.nonaperti.empty()) && (job.nonaperti.find(p->first) != job.nonaperti.end()))
+					continue;
 				// Look for pointers to this block
 				const vector<unsigned> &ptr	  = p->second.ptr;
 				int64_t					offset= 0; // write offset
@@ -224238,7 +224426,10 @@ ThreadReturn decompressThread(void *arg)
 							}
 						}
 						if (!job.jd.flagtest && job.outf == FPNULL)
-							break; // skip errors
+						{
+							job.nonaperti.insert(p->first); /// 67.1z: it was tried, and said, at every block
+							break;							// skip errors
+						}
 
 						if (g_chunk_size > 0)
 						{
@@ -232381,6 +232572,12 @@ const autotestpasso g_autotestpassi[]= {
 	{2, 0, 0, "\"%E\" a \"%Dstdout.zpaq\" \"%Dstdout.img\" -m1 -noeta ", NULL, NULL, NULL}, /// issue 396
 	{2, 0, 0, "\"%E\" x \"%Dstdout.zpaq\" \"%Dstdout.img\" -stdout >\"%Dstdout.out\"", NULL, NULL, NULL},
 	{2, 0, 0, "\"%E\" sum \"%Dstdout.out\" -sha256 -out \"%Dout197.txt\" ", "out197.txt", "45A8943FB09DDEDAE5116AF6D37CBB42E3F100C970166D9C67DDF6E30857AF54", "x -stdout of a file with zeros in the middle"},
+	{2, 0, 0, "\"%E\" a \"%Dstdout2.zpaq\" \"%Dstdout2.img\" -m1 -noeta ", NULL, NULL, NULL}, /// 67.1z
+	{2, 0, 0, "\"%E\" a \"%Dstdout2.zpaq\" \"%Dstdout3.img\" -m1 -noeta ", NULL, NULL, NULL},
+	{2, 0, 0, "\"%E\" x \"%Dstdout2.zpaq\" \"%Dstdout3.img\" -stdout >\"%Dstdout3.out\"", NULL, NULL, NULL},
+	{2, 0, 0, "\"%E\" sum \"%Dstdout3.out\" -sha256 -out \"%Dout198.txt\" ", "out198.txt", "4EE0A191ABDFFB2BCDF2391FFA0D64984F3346A3A5FDA722CA6B9DA6F3ADB9B0", "x -stdout of a file not in order in the archive"},
+	{2, 0, 0, "\"%E\" x \"%Dstdout2.zpaq\" \"%Dstdout3.img\" -fix255 -to \"%Dstdout3.fix\" -noeta ", NULL, NULL, NULL},
+	{2, 0, 0, "\"%E\" sum \"%Dstdout3.fix\" -sha256 -out \"%Dout199.txt\" ", "out199.txt", "4EE0A191ABDFFB2BCDF2391FFA0D64984F3346A3A5FDA722CA6B9DA6F3ADB9B0", "x -fix255 (the names changed on the way out)"},
 #ifdef FRANZJITARM /// 66.8p
 	{2, 0, 0, "\"%E\" a \"%Djitarm.zpaq\" \"%Dte\" -m5 -jitarm ", NULL, NULL, NULL},
 	{2, 0, 0, "\"%E\" t \"%Djitarm.zpaq\" -verify -out \"%Dout193.txt\" ", "out193.txt", "GOOD: 256 of 256 files as stored and the same on disk", "-m5 written with -jitarm, read by the interpreter"},
@@ -234007,6 +234204,28 @@ int Jidac::autotest()
 			for (unsigned int i= 0; i < 1048576; i++)
 				fputc((i < 512) ? 'A' : ((i < 1048544) ? 0 : 'X'), myfile);
 			autotest_scritto(ferror(myfile) == 0, myfile, mynomefile);
+		}
+		/// 67.1z: x -stdout of a file that is in the middle of another one, stored before it: only its first and last pieces are new
+		{
+			snprintf(mynomefile, sizeof(mynomefile), "%sstdout2.img", outfolder.c_str());
+			FILE *grande= fopen(mynomefile, "wb");
+			snprintf(mynomefile, sizeof(mynomefile), "%sstdout3.img", outfolder.c_str());
+			FILE *piccolo= fopen(mynomefile, "wb");
+			if ((grande == NULL) || (piccolo == NULL))
+			{
+				myprintf("10295: cannot write on %s\n", mynomefile);
+				seppuku();
+			}
+			uint32_t seme= 396;
+			for (unsigned int i= 0; i < 3145728; i++)
+			{
+				seme= seme * 1103515245u + 12345u;
+				fputc((int)((seme >> 16) & 255), grande);
+				if ((i >= 1048576) && (i < 2097152))
+					fputc((int)((seme >> 16) & 255), piccolo);
+			}
+			autotest_scritto(ferror(grande) == 0, grande, mynomefile);
+			autotest_scritto(ferror(piccolo) == 0, piccolo, mynomefile);
 		}
 		/// three small files for the hash healing tests (see the script)
 		for (unsigned int j= 1; j <= 3; j++)
@@ -238970,6 +239189,17 @@ bool rename_prefisso(const string &i_prefisso, const string &i_nome)
 			return false;
 	return true;
 }
+/// 67.1z (issue 397): the -to of x, without the final /, that are folders already there. Looked at once, before writing: x f1 f2
+/// -to X X must not change its mind in the middle
+static std::set<string> g_tocartelle;
+
+void tocartelle(const vector<string> &i_files, const vector<string> &i_tofiles)
+{
+	g_tocartelle.clear();
+	for (size_t i= 0; (i < i_files.size()) && (i < i_tofiles.size()); i++)
+		if ((!isdirectory(i_files[i])) && (i_tofiles[i] != "") && (!isdirectory(i_tofiles[i])) && direxists(i_tofiles[i]))
+			g_tocartelle.insert(i_tofiles[i]);
+}
 /*
 	66.8k: the name i_nome, that begins with i_da (a source of a, or what x takes), under i_a (its -to): one / between the
 	two, however they are typed. It was "i_a in place of i_da" and nothing else, as zpaq 7.15:
@@ -238984,6 +239214,9 @@ static string rename_unisci(const string &i_da, const string &i_a, const string 
 		return resto;
 	if (isdirectory(i_da) && (!isdirectory(i_a)))
 		return i_a + "/" + resto;
+	/// 67.1z (issue 397): x a.zpaq dir/file.txt -to folder, and folder is there: INTO it, as with folder/
+	if ((resto == "") && (!isdirectory(i_a)) && (g_tocartelle.count(i_a) > 0))
+		return i_a + "/" + extractfilename(i_nome);
 	if (isdirectory(i_a) && (!isdirectory(i_da)))
 	{
 		if (resto == "") /// a file into a folder
@@ -242902,10 +243135,6 @@ string x_one_vector(string i_command, string i_text, vector<string> &o_line);
 #ifdef unix
 std::string exec(const char *cmd)
 {
-#ifdef ANCIENT
-	(void)cmd;
-	return "";
-#else
 	///	"unfolded" for compiler "quiteness"
 	char		buffer[128];
 	std::string result;
@@ -242923,7 +243152,6 @@ std::string exec(const char *cmd)
 		return "";
 	}
 	return result;
-#endif // corresponds to #ifdef (#ifdef ANCIENT)
 }
 #endif // ifdef unix
 #ifdef unix
@@ -267305,6 +267533,18 @@ int compressfraglist(const vector<unsigned> &ptr, bool i_flagprint)
 	}
 	return howmanyhypens;
 }
+/*
+	67.1z: do the fragments of a file only go forward in the archive? The one above counts the runs of three or more, a fragment
+	alone is not a run: a new piece, a long one of a file stored before, a new piece was "one run", in order. x -stdout gave it to
+	the engine that writes block after block, and out went the old piece first: the right size, the wrong bytes, exit code 0
+*/
+static bool ptr_inavanti(const vector<unsigned> &ptr)
+{
+	for (size_t i= 1; i < ptr.size(); i++)
+		if (ptr[i] < ptr[i - 1])
+			return false;
+	return true;
+}
 /// 66.2c: true while the names read from the archive are not used on the disk, so -fixreserved neither changes them
 /// nor says it (see read_archive): add() reading the archive to compare it with the disk (read_archive_add);
 /// 66.2d: t without -verify, that writes nothing and reads no file
@@ -268688,7 +268928,7 @@ int64_t Jidac::read_archive(callback_function i_advance, const char *arc, int *e
 										if (flagstdout)
 										{
 											int fragchunks= compressfraglist(dtr.ptr, flagdebug);
-											if (fragchunks <= 1)
+											if ((fragchunks <= 1) && ptr_inavanti(dtr.ptr))
 											{
 												dtr.isordered= true;
 												if (flagverbose || flagdebug)
@@ -269149,7 +269389,7 @@ int64_t Jidac::read_archive(callback_function i_advance, const char *arc, int *e
 				if (areordered)
 					myprintf("02995: AVAILABLE -stdout      %9s\n", migliaia(areordered));
 				if (aredisordered)
-					myprintf("02996: CANNOT    -stdout      %9s\n", migliaia(aredisordered));
+					myprintf("02996: SLOWER    -stdout      %9s\n", migliaia(aredisordered));
 			}
 			if (utf8names)
 			{
@@ -281607,6 +281847,19 @@ void Jidac::scriviindice(int64_t sz, const char *i_salt)
 	myprintf(" -> %s\n", migliaia(out.tell()));
 	out.close();
 }
+/// 67.1z: can -to be written? In the folder that holds it; or in itself, if it is a folder already there (/mnt/disk, and no right
+/// to write in /mnt): that one was not asked, without a / at its end
+static bool saggiadestinazione(const string &i_to)
+{
+	return saggiascrivibilitacartella(i_to) || ((!isdirectory(i_to)) && direxists(i_to) && saggiascrivibilitacartella(i_to + "/"));
+}
+/// a file of the archive cannot be written where there is a folder
+static void avvisacartella(const string &i_nome, const string &i_fn)
+{
+	color_red();
+	myprintf("71388! Name collision: <<%Z>> would become <<%Z>>, that is a folder: NOT extracted\n", i_nome.c_str(), i_fn.c_str());
+	color_restore();
+}
 int Jidac::extract()
 {
 	archive= getbackupnameifany(archive);
@@ -281648,7 +281901,14 @@ int Jidac::extract()
 			myprintf("46211! -recover (xx): not with -backupdir or -extras (the files it replaces would not be kept there)\n");
 			return 2;
 		}
+		tocartelle(files, tofiles); /// 67.1z
 		return extractstdout(0, "");
+	}
+#else
+	if (flagrecover)
+	{
+		myprintf("10292! -recover is not in this build (ANCIENT/ESX/NAS). x without it extracts all the files that are good\n");
+		return 2;
 	}
 #endif
 	if (flagzip)
@@ -281796,6 +282056,8 @@ int Jidac::extract()
 			return 2;
 		}
 	}
+	if (command == 'x')
+		tocartelle(files, tofiles); /// 67.1z: after handleflaglongpath(), that changes the names of -to
 	if (!flagspace)
 		if (tofiles.size() == 1)
 		{
@@ -281824,7 +282086,7 @@ int Jidac::extract()
 							}
 						}
 					}
-			if (!saggiascrivibilitacartella(tofiles[0]))
+			if (!saggiadestinazione(tofiles[0]))
 			{
 				myprintf("00877! Cannot write on <<-to %Z>>\n", tofiles[0].c_str());
 				myprintf("00878: Aborting. Use -space to bypass and enforcing.\n");
@@ -282246,8 +282508,7 @@ int Jidac::extract()
 			}
 		DTMap		  mymap;
 		MAPPAFILEHASH mappacollisioni;
-#ifndef ANCIENT
-		int kollisioni= 0;
+		int			  kollisioni= 0; /// 67.1z: not for ANCIENT it was, and there (NAS, ESXi) not a file came out, with rc 0
 		for (DTMap::iterator p= dt.begin(); p != dt.end(); ++p)
 		{
 			/*macos*/
@@ -282279,7 +282540,6 @@ int Jidac::extract()
 				}
 			}
 		}
-#endif // corresponds to #ifndef (#ifndef ANCIENT)
 		dt= mymap;
 		if (flagdebug3)
 		{
@@ -282646,16 +282906,13 @@ int Jidac::extract()
 				{
 					collisioni++;
 					if (altro == "a folder")
-					{
-						color_red();
-						myprintf("71388! Name collision: <<%Z>> would become <<%Z>>, that is a folder: NOT extracted\n", p->first.c_str(), fn.c_str());
-					}
+						avvisacartella(p->first, fn);
 					else
 					{
 						color_yellow();
 						myprintf("71389$ Name collision: <<%Z>> and <<%Z>> would both become <<%Z>>: the second is NOT extracted\n", altro.c_str(), p->first.c_str(), fn.c_str());
+						color_restore();
 					}
-					color_restore();
 					continue;
 				}
 			}
@@ -282753,6 +283010,13 @@ int Jidac::extract()
 					{
 						if (prendidimensionefile(fn.c_str()) != p->second.size)
 						{
+							if (direxists(fn)) /// 67.1z (issue 397): not "a file with another size"
+							{
+								avvisacartella(p->first, fn);
+								collisioni++;
+								skipped--;
+								continue;
+							}
 							skipped_diversi++;
 							color_yellow();
 							myprintf("?! existing file differs in size (partial extraction?), not overwritten: use -force %Z\n", fn.c_str());
@@ -282776,6 +283040,13 @@ int Jidac::extract()
 							if (confrontabile)
 								if (!equal(p, fn.c_str(), crc32fromfile, "", "", dummy))
 								{
+									if (direxists(fn)) /// 67.1z: (the size of a folder can be the same: 4096 on Linux)
+									{
+										avvisacartella(p->first, fn);
+										collisioni++;
+										skipped--;
+										continue;
+									}
 									skipped_diversi++;
 									color_yellow();
 									myprintf("?! existing file differs in content (partial extraction?), not overwritten: use -force %Z\n", fn.c_str());
@@ -282788,6 +283059,14 @@ int Jidac::extract()
 				p->second.data= 0;
 			else if (block.size() > 0)
 			{ // files to decompress
+				const bool cegia= (!flagtest) && (!flagstdout) && (!flagzip) && (repack == "") && fileexists(fn);
+				/// 67.1z (issue 397): x -force on a folder: "HIGHLANDER", then an error at every block (with -backupdir it is moved away)
+				if (cegia && (backupdir_run == "") && direxists(fn))
+				{
+					avvisacartella(p->first, fn);
+					collisioni++;
+					continue;
+				}
 				p->second.data= 0;
 				unsigned lo= 0, hi= block.size() - 1; // block indexes for binary search
 				for (unsigned i= 0; p->second.data >= 0 && i < p->second.ptr.size(); ++i)
@@ -282838,30 +283117,29 @@ int Jidac::extract()
 
 				job.total_size+= p->second.size;
 				/// myprintf("00913: FACCIO QUALCOSA SU %s per size %d\n",fn.c_str(),p->second.size);
-				if ((!flagtest) && (!flagstdout) && (!flagzip) && (repack == ""))
-					if (fileexists(fn))
+				if (cegia)
+				{
+					if (flagverbose)
 					{
-						if (flagverbose)
-						{
-							myprintf("00914: * %Z\n", fn.c_str());
-						}
-						tobeerased++;
-						if (backupdir_run != "")
-						{
-							/// -backupdir: do not erase now, move away later (all-or-nothing, BEFORE writing)
-							backupdir_item elemento;
-							elemento.from= fn;
-							elemento.to	 = backupdir_run + backupdir_relative(fn, backupdir_basekey);
-							elemento.size= prendidimensionefile(fn.c_str());
-							if (elemento.size < 0)
-								elemento.size= 0;
-							backupdir_tomove.push_back(elemento);
-						}
-						else if (delete_file(fn.c_str()))
-							erased++;
-						else
-							myprintf("00916: ************ HIGHLANDER FILE! %Z\n", fn.c_str());
+						myprintf("00914: * %Z\n", fn.c_str());
 					}
+					tobeerased++;
+					if (backupdir_run != "")
+					{
+						/// -backupdir: do not erase now, move away later (all-or-nothing, BEFORE writing)
+						backupdir_item elemento;
+						elemento.from= fn;
+						elemento.to	 = backupdir_run + backupdir_relative(fn, backupdir_basekey);
+						elemento.size= prendidimensionefile(fn.c_str());
+						if (elemento.size < 0)
+							elemento.size= 0;
+						backupdir_tomove.push_back(elemento);
+					}
+					else if (delete_file(fn.c_str()))
+						erased++;
+					else
+						myprintf("00916: ************ HIGHLANDER FILE! %Z\n", fn.c_str());
+				}
 			}
 		} // end if selected
 	} // end for
@@ -282956,8 +283234,7 @@ int Jidac::extract()
 	{
 		if (total_files != 1)
 		{
-			if (flagdebug)
-				myprintf("00917! With -stdout only ONE file can be choosed\n");
+			myprintf("00917! With -stdout only ONE file can be chosen (here %s)\n", migliaia((int64_t)total_files));
 			return 2;
 		}
 		if (flagdebug)
@@ -282993,10 +283270,6 @@ int Jidac::extract()
 			if (g_seq_threadsstdout > 1)
 				howmanythreads= g_seq_threadsstdout;
 			return extractstdout(0, "");
-#else
-			if (flagdebug)
-				myprintf("00922! GURU, sorry cannot stdout not ordered file\n");
-			return 2;
 #endif // corresponds to #ifndef (#ifndef ANCIENT)
 		}
 	}
@@ -283072,7 +283345,7 @@ int Jidac::extract()
 		if (!flagzero)
 			if (tofiles.size() == 1)
 			{
-				if (!saggiascrivibilitacartella(tofiles[0]))
+				if (!saggiadestinazione(tofiles[0]))
 				{
 					myprintf("00929: Cannot write on <<-to %Z>>\n", tofiles[0].c_str());
 					myprintf("00930: Aborting. Use -space to bypass and enforcing.\n");
@@ -283242,7 +283515,12 @@ int Jidac::extract()
 	job.ram_libera= franz_ramlibera();
 	job.ram_budget= job.ram_libera / 100 * 75;
 
-	if (howmanythreads == 1)
+#ifdef ANCIENT
+	if (flagstdout && (!isstdourordered) && (!flagtest) && (!flagzero))
+		errors= std::max(errors, job.stdoutfuoriordine(dt.find(goingstdout))); /// 67.1z
+	else
+#endif
+		if (howmanythreads == 1)
 	{
 		if (flagverbose)
 			myprintf("00955: monothread decompress (extract)\n");
@@ -283287,12 +283565,12 @@ int Jidac::extract()
 			errors= 2;
 		}
 	}
+	/// a write that did not go through is an error (not a "strange thing" at the very end). 67.1z: in the ANCIENT builds too
+	if (job.huge_errore)
+		errors= 2;
 #ifndef ANCIENT
 	if (flagverbose && (job.ssdscritti > 0)) /// 66.8r
 		myprintf("10264: -ssd: %s small files written in parallel\n", migliaia(job.ssdscritti));
-	/// a write that did not go through is an error (not a "strange thing" at the very end)
-	if (job.huge_errore)
-		errors= 2;
 	if (flagverbose && (job.huge_buchi > 0))
 		myprintf("56484: -huge: zeros written by us %s (%s) in %s gaps\n", migliaia(job.huge_zeri), tohuman(job.huge_zeri), migliaia2(job.huge_buchi));
 #ifdef _WIN32
@@ -318290,6 +318568,7 @@ static void reportskipped(string i_stringa)
 /// upload did not find the archive, ERROR every time. The file that is there, to check, to upload. Not only with
 /// -franzen: -onlyupload takes no password (and add, without -franzen on a franzen archive, stops before)
 /// 66.2j: the Franzen file to try the password on: the archive, its index, its first part (a name with ?). "" none
+#ifndef NOFRANZEN
 static string cloud_franzendaprovare(const string &i_dacontrollare)
 {
 	const string f= (strchr(i_dacontrollare.c_str(), '?') != NULL) ? subpart(i_dacontrollare, 1) : i_dacontrollare;
@@ -318297,6 +318576,7 @@ static string cloud_franzendaprovare(const string &i_dacontrollare)
 		return fileexists(f) ? f : "";
 	return fileexists(franzenname(f)) ? franzenname(f) : "";
 }
+#endif // corresponds to #ifndef (#ifndef NOFRANZEN)
 static string cloud_fisico(const string &i_archivio)
 {
 	if ((!isfranzen(i_archivio)) && (!fileexists(i_archivio)) && fileexists(franzenname(i_archivio)))
